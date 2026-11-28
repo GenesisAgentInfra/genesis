@@ -293,10 +293,39 @@ export interface ChangeReport {
   evidence?: EvidenceRef[]
 }
 
+export interface ArchitectureEvidence {
+  evidence_id: string
+  path: string
+  start_line: number
+  end_line: number
+}
+
+export interface CodeModule {
+  id: string
+  name: string
+  responsibility: string
+  interface: string
+  implementation: string
+  evidence: ArchitectureEvidence[]
+}
+
+export interface ModuleDependency {
+  source: string
+  target: string
+  label: string
+  evidence: ArchitectureEvidence[]
+}
+
+export interface CodeArchitecture {
+  modules: CodeModule[]
+  dependencies: ModuleDependency[]
+}
+
 export interface Payload {
   format_version: number
   share: boolean
   map: BusinessMap
+  architecture?: CodeArchitecture | null
   report: ChangeReport | null
   excerpts: Record<string, string>
   source_links?: Record<string, { url: string; exact: boolean }>

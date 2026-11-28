@@ -20,6 +20,17 @@ export function detectLang(samples: string[]): Lang {
 }
 
 const zh = {
+  mapViews: "地图视图",
+  businessFlows: "业务流程",
+  codeArchitecture: "代码架构",
+  architectureLegend: "按源码归纳 · 箭头从使用方指向提供方",
+  architectureSize: (modules: number, edges: number) =>
+    `${modules} 个代码模块 · ${edges} 条依赖`,
+  moduleInterface: "调用方接口",
+  moduleImplementation: "内部实现",
+  moduleSources: "源码依据",
+  dependsOn: "依赖的模块",
+  usedBy: "使用它的模块",
   flowGone: "这条流程在改动后不存在了。",
   mayAffect: "可能影响",
   nodeHint: "按 Enter 或空格查看详情，按 ← → 切换改动。",
@@ -199,6 +210,18 @@ const zh = {
 export type Strings = typeof zh
 
 const en: Strings = {
+  mapViews: "Map views",
+  businessFlows: "Business flows",
+  codeArchitecture: "Code architecture",
+  architectureLegend:
+    "Source-based interpretation · Arrows point to the module being used",
+  architectureSize: (modules, edges) =>
+    `${modules} module${modules === 1 ? "" : "s"} · ${edges} dependenc${edges === 1 ? "y" : "ies"}`,
+  moduleInterface: "Interface for callers",
+  moduleImplementation: "Internal implementation",
+  moduleSources: "Source evidence",
+  dependsOn: "Depends on",
+  usedBy: "Used by",
   flowGone: "This flow no longer exists after the change.",
   mayAffect: "May affect",
   nodeHint: "Press Enter or Space for details; ← and → move between changes.",

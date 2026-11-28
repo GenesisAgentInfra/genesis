@@ -8,7 +8,16 @@ import {
   useStoreApi,
   type OnMove,
 } from "@xyflow/react"
-import { Maximize, Minus, Moon, Play, Plus, Sun } from "lucide-react"
+import {
+  Boxes,
+  Maximize,
+  Minus,
+  Moon,
+  Play,
+  Plus,
+  Sun,
+  Workflow,
+} from "lucide-react"
 
 import {
   GraphicalProvider,
@@ -19,6 +28,8 @@ import { motionDuration } from "@/components/graphical/lib/theme-motion"
 import { largeMotionCurve } from "@/components/graphical/lib/theme-model"
 import EditorRoot from "../graphical/editor-root"
 import { GraphicalPreview } from "../graphical/preview-context"
+import { ArchitectureView } from "@/architecture/view"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CommitRange } from "@/components/commit-range"
 import { DetailPanel, type PanelSubject } from "@/components/detail-panel"
 import { Headline } from "@/components/headline"
@@ -70,6 +81,7 @@ import {
 import { cn } from "@/lib/utils"
 import { isEditorInteraction } from "../graphical/interaction-boundary"
 import { STRINGS } from "@/i18n"
+import type { CodeArchitecture } from "@/types"
 import type { Model } from "@/model"
 import {
   START,
@@ -158,17 +170,104 @@ type ViewerProps = {
   toggleTheme: () => void
 }
 
+function watchHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange)
+  return () => window.removeEventListener("hashchange", onChange)
+}
+
+function MapViews({
+  architecture,
+  ...props
+}: ViewerProps & { architecture: CodeArchitecture }) {
+  const { model, theme, toggleTheme } = props
+  const t = STRINGS[model.lang]
+  const hash = React.useSyncExternalStore(watchHash, () => window.location.hash)
+  const hasBusiness =
+    model.hasReport ||
+    model.flows.some(
+      ({ flow }) => flow.stage === "synthesized" || flow.name_from_plan
+    )
+  const view =
+    hash === "#business" || (hash !== "#architecture" && hasBusiness)
+      ? "business"
+      : "architecture"
+  return (
+    <Tabs
+      className="h-dvh gap-0 bg-canvas"
+      value={view}
+      onValueChange={(value) => {
+        window.location.hash = String(value)
+      }}
+    >
+      <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-s edge-b-s border-line bg-card px-m py-xs md:px-xl">
+        <MapMark
+          model={model}
+          t={t}
+          compact
+          summary={
+            view === "architecture"
+              ? t.architectureSize(
+                  architecture.modules.length,
+                  architecture.dependencies.length
+                )
+              : undefined
+          }
+        />
+        <TabsList aria-label={t.mapViews}>
+          <TabsTrigger value="business" data-view="business">
+            <Workflow aria-hidden />
+            {t.businessFlows}
+          </TabsTrigger>
+          <TabsTrigger value="architecture" data-view="architecture">
+            <Boxes aria-hidden />
+            {t.codeArchitecture}
+          </TabsTrigger>
+        </TabsList>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={theme === "dark" ? t.toLight : t.toDark}
+          onClick={toggleTheme}
+          className="justify-self-end"
+        >
+          {theme === "dark" ? <Sun /> : <Moon />}
+        </Button>
+      </header>
+      <TabsContent value="business" keepMounted className="min-h-0">
+        <React.Activity mode={view === "business" ? "visible" : "hidden"}>
+          <ReactFlowProvider>
+            <Viewer {...props} />
+          </ReactFlowProvider>
+        </React.Activity>
+      </TabsContent>
+      <TabsContent value="architecture" className="min-h-0">
+        <ArchitectureView model={model} architecture={architecture} />
+      </TabsContent>
+    </Tabs>
+  )
+}
+
 function ThemedViewer(props: ViewerProps) {
   const preview = React.useContext(GraphicalPreview)
+  const architecture = props.model.payload.architecture
+  React.useEffect(() => {
+    document.documentElement.lang = props.model.lang === "zh" ? "zh-CN" : "en"
+  }, [props.model.lang])
   return (
     <GraphicalProvider
       document={preview?.document ?? graphicalTheme}
       colorMode={props.theme}
     >
       <TooltipProvider delay={150}>
-        <ReactFlowProvider>
-          <Viewer {...props} />
-        </ReactFlowProvider>
+        {architecture?.modules.length ? (
+          <MapViews {...props} architecture={architecture} />
+        ) : (
+          <div className="h-dvh">
+            <ReactFlowProvider>
+              <Viewer {...props} />
+            </ReactFlowProvider>
+          </div>
+        )}
       </TooltipProvider>
     </GraphicalProvider>
   )
@@ -176,6 +275,7 @@ function ThemedViewer(props: ViewerProps) {
 
 function Viewer({ model, theme, toggleTheme }: ViewerProps) {
   const t = STRINGS[model.lang]
+  const hasViews = Boolean(model.payload.architecture?.modules.length)
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)")
   const { document: themeDocument } = useGraphicalTheme()
   const smallMotion = motionDuration(themeDocument.theme.animation)
@@ -271,10 +371,6 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
     set(store.getState().transform[2])
     return store.subscribe((state) => set(state.transform[2]))
   }, [store])
-
-  React.useEffect(() => {
-    document.documentElement.lang = model.lang === "zh" ? "zh-CN" : "en"
-  }, [model.lang])
 
   const lit = React.useMemo(
     () =>
@@ -534,6 +630,12 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
     if (!ready) return
     // Asked afresh: the address may have named this change a moment ago, just above.
     const no = pickedOf(now.current.place, model)
+    if (
+      hasViews &&
+      (location.hash === "#architecture" ||
+        (!no && location.hash === "#business"))
+    )
+      return
     const hash = no ? `#change=${no}` : ""
     if (location.hash === hash) return
     try {
@@ -545,7 +647,7 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
     } catch {
       // Some browsers refuse this on a page opened from a file; the page works without.
     }
-  }, [pickedNo, ready, model])
+  }, [pickedNo, ready, model, hasViews])
 
   const walkable = React.useMemo(
     () => model.stops.map((stop) => stop.no),
@@ -613,7 +715,7 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
       <AtlasContext.Provider value={handlers}>
         <div
           className={cn(
-            "relative h-dvh w-full overflow-hidden bg-canvas",
+            "relative h-full w-full overflow-hidden bg-canvas",
             atlas.nodes.length > 0 && "map-grid"
           )}
           style={
@@ -699,42 +801,46 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
             )}
           </div>
 
-          <header
-            ref={headRef}
-            className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-l pt-l"
-          >
-            <Bubble
-              variant="outline"
-              className="pointer-events-auto max-w-full *:data-[slot=bubble-content]:bg-card"
+          {(!hasViews || model.hasReport) && (
+            <header
+              ref={headRef}
+              className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-l pt-l"
             >
-              <BubbleContent className="flex items-center gap-s overflow-visible rounded-full px-l py-xs shadow-md md:gap-m">
-                <MapMark model={model} t={t} />
-                {model.hasReport && (
-                  <>
-                    <Separator
-                      aria-hidden
-                      orientation="vertical"
-                      className="my-1.5"
-                    />
-                    <Headline
-                      model={model}
-                      t={t}
-                      compact={narrow && showPanel}
-                      picked={pickedNo}
-                      walk={walkable}
-                      onPick={
-                        focus ? (no) => go({ do: "change", no }) : undefined
-                      }
-                      onStep={
-                        focus ? (by) => go({ do: "step", by }) : undefined
-                      }
-                    />
-                    <CommitRange model={model} t={t} />
-                  </>
-                )}
-              </BubbleContent>
-            </Bubble>
-          </header>
+              <Bubble
+                variant="outline"
+                className="pointer-events-auto max-w-full *:data-[slot=bubble-content]:bg-card"
+              >
+                <BubbleContent className="flex items-center gap-s overflow-visible rounded-full px-l py-xs shadow-md md:gap-m">
+                  {!hasViews && <MapMark model={model} t={t} />}
+                  {model.hasReport && (
+                    <>
+                      {!hasViews && (
+                        <Separator
+                          aria-hidden
+                          orientation="vertical"
+                          className="my-1.5"
+                        />
+                      )}
+                      <Headline
+                        model={model}
+                        t={t}
+                        compact={narrow && showPanel}
+                        picked={pickedNo}
+                        walk={walkable}
+                        onPick={
+                          focus ? (no) => go({ do: "change", no }) : undefined
+                        }
+                        onStep={
+                          focus ? (by) => go({ do: "step", by }) : undefined
+                        }
+                      />
+                      <CommitRange model={model} t={t} />
+                    </>
+                  )}
+                </BubbleContent>
+              </Bubble>
+            </header>
+          )}
 
           <div
             className={cn(
@@ -794,22 +900,26 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
                     >
                       <Maximize />
                     </Button>
-                    <Separator
-                      aria-hidden
-                      orientation="vertical"
-                      className="mx-xs my-1.5"
-                    />
+                    {!hasViews && (
+                      <Separator
+                        aria-hidden
+                        orientation="vertical"
+                        className="mx-xs my-1.5"
+                      />
+                    )}
                   </>
                 )}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={theme === "dark" ? t.toLight : t.toDark}
-                  title={theme === "dark" ? t.toLight : t.toDark}
-                  onClick={toggleTheme}
-                >
-                  {theme === "dark" ? <Sun /> : <Moon />}
-                </Button>
+                {!hasViews && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={theme === "dark" ? t.toLight : t.toDark}
+                    title={theme === "dark" ? t.toLight : t.toDark}
+                    onClick={toggleTheme}
+                  >
+                    {theme === "dark" ? <Sun /> : <Moon />}
+                  </Button>
+                )}
               </BubbleContent>
             </Bubble>
           </div>
@@ -831,7 +941,7 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
                 // Short details take their natural height; longer content scrolls inside the card.
                 narrow
                   ? "inset-x-2 bottom-2 h-[52dvh] [--panel-from:0_var(--space-xxl)]"
-                  : "top-[calc(var(--viewer-bar-height)+var(--space-xl))] right-4 max-h-[calc(100dvh-var(--viewer-bar-height)-var(--space-xl)*2)] w-(--panel-w) [--panel-from:var(--space-xl)_0]",
+                  : "top-[calc(var(--viewer-bar-height)+var(--space-xl))] right-4 max-h-[calc(100%-var(--viewer-bar-height)-var(--space-xl)*2)] w-(--panel-w) [--panel-from:var(--space-xl)_0]",
                 panel.leaving ? "panel-out" : "panel-in"
               )}
             >

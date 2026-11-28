@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -149,7 +150,7 @@ def test_install_keeps_an_edited_skill_under_its_earlier_name(user_home):
     assert unrelated.is_dir()
 
 
-def test_bundled_skill_examples_match_the_contracts_and_the_cli(user_home):
+def test_bundled_skill_examples_match_the_contracts_and_the_cli(user_home, source_repo):
     import re
 
     from genesis_contracts.map_tasks import ChangeSubmission, FlowSubmission, MapPlan
@@ -169,6 +170,21 @@ def test_bundled_skill_examples_match_the_contracts_and_the_cli(user_home):
     ChangeSubmission.model_validate(examples[2])
     ChangeSubmission.model_validate(examples[3])
     ChangeSubmission.model_validate(examples[4])
+    [architecture] = re.findall(r"genesis map architecture [^\n]+<<'EOF'\n(.*?)\nEOF", text, re.S)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/business-map/head"
+    shutil.copytree(fixture, source_repo, dirs_exist_ok=True)
+    commit(source_repo)
+    runner = CliRunner()
+    prep = runner.invoke(app, ["map", "prepare", "--repo", str(source_repo)])
+    assert prep.exit_code == 0, prep.output
+    session = json.loads(prep.stdout)["session_id"]
+    submitted = runner.invoke(
+        app,
+        ["map", "architecture", "--repo", str(source_repo), "--session", session, "--input", "-"],
+        input=architecture,
+    )
+    assert submitted.exit_code == 0, submitted.output
+    assert json.loads(submitted.stdout) == {"status": "accepted", "modules": 2, "dependencies": 1}
     commands = set(re.findall(r"genesis map ([a-z]+)", text))
 
     def help_of(*command):
@@ -178,6 +194,7 @@ def test_bundled_skill_examples_match_the_contracts_and_the_cli(user_home):
 
     help_text = help_of()
     assert commands == {
+        "architecture",
         "prepare",
         "render",
         "status",

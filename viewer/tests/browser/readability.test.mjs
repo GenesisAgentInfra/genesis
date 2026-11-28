@@ -227,3 +227,136 @@ test("empty projects and projects with only skeleton rows finish rendering", asy
     1
   )
 })
+
+function architectureSample() {
+  const cite = {
+    evidence_id: "module-cite",
+    path: "src/store.py",
+    start_line: 2,
+    end_line: 5,
+  }
+  const modules = [
+    ["api", "Order API", "Accepts orders and reports their state."],
+    ["store", "Order store", "Keeps orders available across requests."],
+    ["config", "Settings", "Supplies service configuration."],
+  ].map(([id, name, responsibility]) => ({
+    id,
+    name,
+    responsibility,
+    interface: "Read and save an order by ID.",
+    implementation: "Translates order changes into storage operations.",
+    evidence: [cite],
+  }))
+  const dependencies = [
+    { source: "api", target: "store", label: "Saves an order" },
+    { source: "store", target: "api", label: "Notifies the caller" },
+  ].map((edge) => ({ ...edge, evidence: [cite] }))
+  return { modules, dependencies }
+}
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`the offline architecture has labeled directions, navigable evidence and a business view at ${viewport.width}px`, async (t) => {
+    const payload = await loadSample("map")
+    payload.architecture = architectureSample()
+    payload.excerpts["module-cite"] = "def save(order):"
+    payload.source_links = {
+      "module-cite": {
+        url: "https://github.com/example/sample/blob/0123456789abcdef0123456789abcdef01234567/src/store.py#L2-L5",
+        exact: true,
+      },
+    }
+    const page = await openExport(t, payload, viewport)
+    const business = page.locator('[data-view="business"]')
+    const architecture = page.locator('[data-view="architecture"]')
+    assert.equal(await business.getAttribute("aria-selected"), "true")
+    await architecture.click()
+    const drawing = page.locator("[data-architecture-diagram]")
+    await drawing.waitFor()
+    const card = drawing.locator('[data-architecture-module="api"]')
+    await card.waitFor()
+    assert.equal(await drawing.locator("[data-architecture-module]").count(), 3)
+    await drawing.locator("[data-dependency-label]").first().waitFor()
+    assert.deepEqual(
+      (
+        await drawing.locator("[data-dependency-label]").allTextContents()
+      ).sort(),
+      ["Notifies the caller", "Saves an order"]
+    )
+    assert.equal(
+      await drawing.locator("path.react-flow__edge-path[marker-end]").count(),
+      2
+    )
+    await assertReadable(page, "architecture")
+    await card.click()
+    const panel = page.locator("[data-architecture-details]")
+    assert.equal(
+      await panel.getByRole("heading", { name: "Order API" }).count(),
+      1
+    )
+    assert.ok(
+      await panel.getByText("Read and save an order by ID.").isVisible()
+    )
+    assert.ok(
+      await panel
+        .getByText("Translates order changes into storage operations.")
+        .isVisible()
+    )
+    assert.equal(
+      await panel
+        .getByRole("link", { name: "src/store.py:2–5" })
+        .first()
+        .getAttribute("href"),
+      payload.source_links["module-cite"].url
+    )
+    assert.ok(await panel.getByText("def save(order):").last().isVisible())
+    const relation = panel.locator("details").first()
+    assert.equal(await relation.getAttribute("open"), null)
+    await relation.locator("summary").click()
+    assert.ok(await relation.getByText("def save(order):").isVisible())
+    await panel.getByRole("button", { name: "Order store" }).first().click()
+    assert.ok(
+      await panel.getByRole("heading", { name: "Order store" }).isVisible()
+    )
+    await page.keyboard.press("Escape")
+    assert.equal(await panel.count(), 0)
+    await business.click()
+    await page.locator('[data-view="business"][aria-selected="true"]').waitFor()
+    await page.goBack()
+    await drawing.waitFor()
+    await page.reload()
+    await drawing.locator("[data-architecture-module]").first().waitFor()
+    assert.equal(await architecture.getAttribute("aria-selected"), "true")
+  })
+}
+
+test("an architecture-only export opens the diagram and uses its language", async (t) => {
+  const payload = await loadSample("empty")
+  payload.map.flows = []
+  payload.map.findings = []
+  payload.report = null
+  payload.architecture = architectureSample()
+  payload.architecture.modules = [
+    {
+      ...payload.architecture.modules[0],
+      name: "订单存储",
+      responsibility: "保存订单并按标识读取订单记录。",
+    },
+  ]
+  payload.architecture.dependencies = []
+  const page = await openExport(t, payload, { width: 390, height: 844 })
+  assert.equal(
+    await page
+      .getByRole("tab", { name: "代码架构" })
+      .getAttribute("aria-selected"),
+    "true"
+  )
+  assert.ok(await page.getByRole("button", { name: /订单存储/ }).isVisible())
+  assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN")
+  await page.getByRole("tab", { name: "业务流程" }).click()
+  await page.locator('[data-view="business"][aria-selected="true"]').waitFor()
+  await page.reload()
+  await page.locator('[data-view="business"][aria-selected="true"]').waitFor()
+})

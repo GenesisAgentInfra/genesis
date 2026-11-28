@@ -19,7 +19,7 @@
 
 https://github.com/user-attachments/assets/673a3f9d-603c-4bcb-b20b-f152d53aa128
 
-Genesis 把你的代码库画成一张业务流程图，告诉你 agent 的哪些改动没测到、哪些有风险。它作为一个 skill 跑在 Claude Code 和 Codex 里，Python、TypeScript、JavaScript、Go、Java、Rust 等大多数常见语言的项目都能用，其中 Python 的结果最准。
+Genesis 能画出项目的业务流程和代码模块架构，也能告诉你 agent 的哪些改动没测到、哪些有风险。它作为一个 skill 跑在 Claude Code 和 Codex 里，Python、TypeScript、JavaScript、Go、Java、Rust 等大多数常见语言的项目都能用，其中 Python 的业务流程分析最准。
 
 ## 评测
 
@@ -79,7 +79,7 @@ uv tool install --python 3.12 "git+https://github.com/GenesisAgentInfra/genesis#
 /genesis review main
 ```
 
-`map` 画出系统现在的样子，帮你看懂它。`review` 告诉你相对某个版本（这里是 `main`）改了什么，有没有测试管着。你也可以直接用大白话问。
+`map` 画出当前的业务流程和代码模块架构。第一次读这个项目，可以直接问「有哪些主要模块？它们之间怎么调用？」点开一个模块就能看它的接口、实现和源码依据。`review` 告诉你相对某个版本（这里是 `main`）改了什么，有没有测试管着。
 
 Codex 里对应的是 `$genesis`。跑完之后用浏览器打开 `.genesis/out/latest/view.html`。旁边的 `summary.md` 可以直接贴进 PR。页面怎么看、还有哪些文件，见[使用说明](docs/usage.zh-CN.md)。
 

@@ -1,19 +1,19 @@
 ---
 name: genesis
-description: Show what a code change does, and map a project's business flows, with Genesis, backed by code evidence. Works on Python and on most other common programming languages. Use when the user asks what a commit, pull request, branch, commit range or uncommitted change does or affects, whether it could break something or is safe to merge or release, which business flows or entry points it reaches, or whether tests cover it, for example when reviewing a change before pushing, merging or releasing. Also use it when the user wants to understand what a project does as business flows, asks for a business flow map or diagram that product and engineering can both read, asks to update or continue such a map, or asks about an existing Genesis map. Match the intent whatever language the user writes in, not exact keywords.
+description: Map a project's business flows and module architecture, or explain what a code change does, with Genesis. Use when someone wants to understand an unfamiliar codebase, see its modules, interfaces and dependencies, draw its business flows, or update or explore an existing map. Also use when reviewing a commit, pull request, branch or uncommitted change for affected flows, entry points, test coverage and risk. Works on Python and most other common programming languages. Match the intent in the user's language.
 ---
 
-# Genesis business map
+# Genesis Map
 
-Genesis turns a repository into a map of business flows that product, engineering and
-QA can read together. The work is split in two:
+Genesis maps the business flows a repository implements and the modules that make up
+its architecture. The work is split in two:
 
 - The **Genesis CLI** is deterministic. It freezes a snapshot of the code, extracts
   facts, finds entry points, checks everything you submit, and renders the result.
   It calls no model and no service.
-- **You** read the code and say what it means in business terms. You never write the
-  map yourself: you submit a plan and one description per flow, or, for a change, one
-  explanation per change, and the CLI accepts or rejects each submission as a whole.
+- **You** read the code, describe the modules and their dependencies, plan and
+  describe the business flows, or explain each change in a review. Submit that work
+  through the CLI, which accepts or rejects each submission as a whole.
 
 The map describes what the code currently does. It is not a statement that the code
 meets a requirement, that a test passed, or that a path was executed. Never present
@@ -37,8 +37,10 @@ what the user says.
   land on, so that the page shows them in business steps. Even a small change is
   reviewed this way, as long as a changed file is in a language Genesis reads (see
   below). When none is, say so and answer from the diff yourself.
-- **map**: draw the system as it is now, so that someone can understand it. Sections 1
-  to 4. Nothing is compared and no change is reported.
+- **map**: prepare the current code, submit its module architecture, then plan,
+  describe and render the business flows (sections 1 to 4). If the user asks only
+  for code architecture, do the preparation and module submission in section 1,
+  then render and give them `view.html#architecture`. No flow plan is required.
 
 A question about an existing map or review: see "Later requests" at the end.
 
@@ -79,7 +81,7 @@ result of `prepare` has `files_over_size_limit`, part of the project was not rea
 tell the user how many files and why, and that the result does not cover them. The
 report says so too, and is partial.
 
-Hand `plan` and `submit` their JSON on standard input with `--input -` and a quoted
+Hand `architecture`, `plan` and `submit` their JSON on standard input with `--input -` and a quoted
 heredoc, so that no file is needed:
 
 ```
@@ -113,7 +115,9 @@ straight into `jq` or Python.
   whole project for a map and over the changed files for a review, with a `note` when
   they outnumber the Python files. Files no run reads, in `.genesis/` or a folder
   passed to `--exclude`, are not counted. Run `map prepare` again with
-  `--engine agent` then, unless the user asked about the Python part only. Tell the
+  `--engine agent` then, unless the user asked about the Python part only. Also use
+  the agent engine when the requested architecture spans Python and another supported
+  language, so both sides can be cited in one snapshot. Tell the
   user which way the run read the project, and that the other files are listed as not
   analyzed.
 - On a repository with no source file Genesis can read, `map prepare` fails with
@@ -123,9 +127,9 @@ straight into `jq` or Python.
 - A full map of the current code, and the changes since a revision, each explained
   with whether existing tests cover it and placed on the steps of the map, or of its
   static skeleton when no flow is described (section 5).
-- Two pages: `view.html`, for the user, draws each flow as a diagram and needs a
-  browser that runs scripts; its fixed labels are Chinese or English, picked from the
-  text you wrote. `graph.html` is a plain outline with no script and English labels.
+- Two pages: `view.html` draws the flows and the submitted module architecture in a
+  browser that runs scripts. Its fixed labels follow the content's language, Chinese
+  or English. `graph.html` is a plain business flow outline with English labels.
 
 Not available yet. Say so plainly instead of improvising a result and calling it Genesis:
 
@@ -176,21 +180,84 @@ genesis map render  --repo /absolute/app --session SESSION_ID --open
 `prepare` reads the working tree by default. Use `--head REV` for a specific commit.
 Add `--include-untracked` only when new, uncommitted files belong to the request.
 Its result has the `session_id` and the `engine`. With `other_languages.note`, run it
-again with `--engine agent` as "What is supported today" says. With
-`"engine": "agent"`, skip the `render` above, since there is nothing to show yet, and
-continue in `other-languages.md`. Otherwise `entries.adapter` is the number of
-framework entries found and `entries.root_heuristic` the number of further candidates.
+again with `--engine agent` as "What is supported today" says. Skip the initial
+`render --open` for an architecture-only request or when `"engine": "agent"`.
+Both engines use the module submission below. For business flows with the agent
+engine, continue in `other-languages.md`. With the Python engine, `entries.adapter`
+counts framework entries and `entries.root_heuristic` counts further candidates.
 Running it again on unchanged code returns the same `session_id` and keeps all
-accepted work; `resumed` is true once a plan, or with the Python engine an accepted
-explanation, is stored.
+accepted work. An accepted architecture or flow plan sets `resumed` to true, as
+does an accepted explanation with the Python engine.
 
 `render` writes `view.html`, the page for the user, and `graph.html`, a plain outline
-of the same map, under `.genesis/out/latest/`, and gives their paths as `view` and
+of the business flows, under `.genesis/out/latest/`, and gives their paths as `view` and
 `graph`. `--open` opens `view.html`; when the result has `"opened": false`, give the
 user its path instead. Exit code 2 means a usable partial map, normal at this point:
 no business meaning is added yet. `graph.html` shows the static structure of each
 entry, named by source text; `view.html` shows an entry as one line until its flow is
 described or a change sits on it.
+
+### Map the module architecture
+
+For a full project map or an architecture request, do this after `prepare`, with
+either engine. Start with the project entry points and trace how they reach the code
+that does the work. Choose the few modules a newcomer needs to find their way around.
+Name each in the project's vocabulary and say what responsibility it owns. A module
+can span several files or occupy part of one. Group code by what a caller can ask it
+to do. Read the interface and implementation before drawing that module.
+
+- `interface` describes how a caller uses the module. Include actual entry symbols,
+  inputs, results or constraints when they matter. `implementation` explains which
+  decisions or operations the module handles for the caller.
+- Each dependency goes from the module that uses an interface (`source`) to the
+  module that provides it (`target`). Give it a short verb phrase. Read the code
+  where the modules interact and cite it. If the source shows an import, a callback
+  registration or an event subscription, describe what it shows. Leave out calls
+  inferred only from directory structure, names or the order of business steps.
+- Give each module and dependency its own `evidence`. Use repository-relative paths,
+  1-based inclusive lines and literal quotes from the session's frozen head. Quote
+  as many sites as needed to support the description. The CLI checks these quotes.
+  The grouping, interface descriptions and relationships are your reading.
+
+For example, this submission maps intake and storage in an expense-report project.
+Use the user's language for the descriptions and stable, distinct IDs for the modules.
+
+```sh
+genesis map architecture --repo /absolute/app --session SESSION_ID --input - <<'EOF'
+{
+  "modules": [
+    {"id": "intake", "name": "Report intake", "responsibility": "Accept expense reports and decide which need review.",
+     "interface": "POST /reports accepts a report with an amount and an id and returns its status.",
+     "implementation": "Compare the amount with the review threshold and record the resulting status.",
+     "evidence": [
+       {"path": "src/expense/api.py", "start_line": 10, "end_line": 17, "quote": "if amount >= THRESHOLD:"},
+       {"path": "src/expense/api.py", "start_line": 18, "end_line": 19, "quote": "save_status(report[\"id\"], \"approved\")"}]},
+    {"id": "store", "name": "Report storage", "responsibility": "Keep the current status of each report.",
+     "interface": "save_status(report_id, status) records a status. load_report(report_id) reads the stored report.",
+     "implementation": "Keep reports in an in-memory dictionary keyed by report ID.",
+     "evidence": [
+       {"path": "src/expense/store.py", "start_line": 1, "end_line": 5, "quote": "REPORTS.setdefault(report_id, {})[\"status\"] = status"},
+       {"path": "src/expense/store.py", "start_line": 8, "end_line": 9, "quote": "return REPORTS[report_id]"}]}
+  ],
+  "dependencies": [
+    {"source": "intake", "target": "store", "label": "Records the report status",
+     "evidence": [{"path": "src/expense/api.py", "start_line": 18, "end_line": 18, "quote": "save_status(report[\"id\"], \"approved\")"}]}
+  ]
+}
+EOF
+```
+
+The accepted response gives the module and dependency counts. Later, `map status`
+reports them under `architecture`. Reuse the accepted architecture when resuming
+the same map. To revise it, submit the full module and dependency lists together.
+For an architecture-only request, render now and link to the architecture view.
+Render may exit 2 because the business flows have no descriptions. Its JSON names
+the exported module data in `architecture`. Check that file before reporting success.
+For a full map, keep the same session and continue with the flow plan. On an older
+map with a saved session, use that session ID to add its architecture and render it
+again. If the snapshot only covers the Python part, say so. For a wider map, prepare
+the requested revision with `--engine agent`. An HTML export alone does not contain
+the session's frozen source.
 
 ## 2. Plan
 
@@ -643,14 +710,18 @@ details readable. For a review, open a change and check its effect and test
 evidence when present. If your wording obscures a path, revise the submission,
 render again and recheck that path. Report any remaining display problem. If you
 cannot preview the page, check the names and paths in `business-map.json` and the
-summary in `summary.md`, and say that you did not visually verify the page.
+summary in `summary.md`, and say that you did not visually verify the page. For a
+module map, open `view.html#architecture` and follow a dependency from a caller
+to its provider. Check that the reader can find the interface and the cited source.
 
 Give the user the paths of `view.html` and `summary.md` under `.genesis/out/latest/`;
-`graph.html` beside them shows the same map as a plain outline. The page does not
+`graph.html` beside them shows the business flows as a plain outline. The page does not
 refresh itself: if section 1 opened it, tell the user to reload it. Then explain in
 their language:
 
 - the business domains and flows you found, and the decisions that matter in each;
+- when you mapped the architecture, where to start reading and which modules own
+  the main responsibilities;
 - what is uncertain, and why;
 - what is outside the result: skipped entries with their reasons, entries not handled,
   facts not accounted for, flows still too wide (`too_wide`), tasks that stayed failed;
@@ -1225,10 +1296,12 @@ Do not run tests yourself unless the user asks for it.
   review's `business-map.json` says `"mode": "change"`: it covers what the review
   analyzed, only the planned flows once there is a plan, and is no map of the whole
   project. When that is not the one the user means, look in the other folders
-  under `.genesis/out/`, one per session id. Answer from those files; do not start a
-  new analysis.
+  under `.genesis/out/`, one per session id. For questions about modules, read that
+  session's `architecture.json`. To add architecture to an older saved session,
+  follow “Map the module architecture” in section 1. Answer other questions from
+  the existing export.
 - **The code changed and the user wants the map again:** run `map prepare` again. New
-  content gives a new session; plan and describe the flows as before.
+  content gives a new session. Map the architecture and describe the flows as before.
 - **Sharing:** `genesis map render ... --share` writes `view.share.html` and
   `graph.share.html` beside the normal pages, without source excerpts. Pass on
   those, not the normal pages. They still carry code: until a flow is described, its

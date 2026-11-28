@@ -38,9 +38,13 @@ agent 还会把改动落到的流程描述出来，这样页面上的改动就�
 /genesis map
 ```
 
-或者说：“把这个项目的业务流程画出来”“这里的下单流程是怎么走的”。
+也可以直接问「这里的下单流程是怎么走的？」或者「我第一次读这个仓库，有哪些主要模块？它们之间怎么调用？」
 
-agent 会找出进入系统的入口（路由、命令、后台任务、处理函数），把它们归成一个个业务流程，再把每个流程写成步骤和分支。这些流程合起来就是项目的业务流程图，下文简称地图。项目大的时候，它先画主要流程，再问你要不要画剩下的。
+完整的项目地图有两个视图。业务流程图从路由、命令、后台任务等入口出发，把用户会经历的步骤和分支画出来。项目大时，agent 会先描述主要流程。
+
+选择**代码架构**，就能看每个模块负责什么。例如，报销受理模块会调用报销存储模块来保存审批状态。箭头从受理指向存储，标明调用方要用它做什么。点开一个模块就能看到调用方怎么用它（接口）、具体的判断和工作在哪里完成（实现），以及这些描述引用的代码行。这里的「模块」沿用 Matt Pocock 的 [codebase-design 定义](https://github.com/mattpocock/skills/blob/main/skills/engineering/codebase-design/SKILL.md#glossary)。
+
+只想看代码结构时，可以直接让 agent「只画模块架构」。已有旧地图时，可以让 agent 用原来保存的 Genesis 会话补上模块架构，再重新生成页面。两种引擎都由 agent 阅读代码、划分模块、判断依赖关系。CLI 会把每个模块和每条连线引用的源码与该会话冻结的代码逐条核对。
 
 ## 结果在哪里
 
@@ -48,9 +52,10 @@ Genesis 把结果写在你项目里的 `.genesis/out/latest/`：
 
 | 文件 | 是什么 |
 | --- | --- |
-| `view.html` | 要打开的页面。每个流程一张图，改动标在图上。 |
-| `summary.md` | 同一份结果的文字版，可以直接贴进 PR。 |
-| `graph.html` | 同一张地图的简易大纲页，不需要脚本。 |
+| `view.html` | 在浏览器里打开。包含业务流程和模块架构时，可以在两张图之间切换。打开 `view.html#architecture` 可直达模块架构。 |
+| `architecture.json` | 模块及其接口、实现、依赖关系和源码位置。会话里提交过模块架构时生成。 |
+| `summary.md` | 业务流程或改动的文字摘要，可以直接贴进 PR。 |
+| `graph.html` | 业务流程的简易大纲页，不需要脚本。 |
 | `business-map.json` | 地图的数据。看改动时其中的 `mode` 是 `change`：地图只覆盖这次分析过的部分，有了规划之后只有规划的流程，不是整个项目的地图。早先版本写的地图没有 `mode`，两种都有可能。 |
 | `change-report.json` | 改动和测试结论的数据。只有看改动时才有。 |
 
@@ -131,7 +136,7 @@ Python 的结果最准：Genesis 会自己解析代码、自己找入口，流�
 
 其他语言靠你的 agent：它来找入口、读代码，Genesis 拿源码核对它写下的每一步。agent 漏掉的路径不会被标出来，它在汇报里会说明这一点。
 
-一次运行只用其中一种方式读项目。项目里既有 Python 文件又有其他语言的文件时，比如 Python 后端加 TypeScript 前端，Genesis 会走 Python 的方式，并统计其他语言的源码文件数：画地图时统计整个项目，看改动时只统计改到的文件。其他语言占多数时，agent 会换另一种方式再跑一次，这种方式覆盖所有语言，包括 Python，只是没有 Python 的解析。否则结果只覆盖 Python 文件，其他语言的改动会列为“未分析”。你也可以直接要求用哪一种方式。两种方式都不读 Genesis 自己的 `.genesis/` 目录，也不读你要求排除的目录：这些文件不计入统计，看改动时报告按目录给出其中改动的文件数。
+一次运行只用一种方式读项目。项目同时使用 Python 和其他语言时，Genesis 默认用 Python 引擎，并统计其他语言的文件数（画地图时统计整个项目，看改动时统计改到的文件）。其他语言占多数，或者架构图需要同时显示 Python 后端和 TypeScript 前端时，agent 会使用多语言引擎，把涉及的代码放进同一份快照。只用 Python 引擎时，结果只覆盖 Python 文件，其他语言的改动会列为“未分析”。你也可以直接指定读取方式。两种方式都会跳过 Genesis 自己的 `.genesis/` 目录和你要求排除的目录，看改动时报告按目录给出其中改动的文件数。
 
 Genesis 能读这些语言的源码文件：C、C++、C#、Clojure、Dart、Elixir、Erlang、Go、Java、JavaScript、Julia、Kotlin、Lua、Objective-C、Perl、PHP、Python、R、Ruby、Rust、Scala、shell 脚本、SQL、Svelte、Swift、TypeScript 和 Vue。项目里一个这样的文件都没有，就画不了。文件按扩展名识别：.c .h .cc .cpp .hpp .cs .clj .dart .ex .exs .erl .go .java .js .jsx .mjs .cjs .jl .kt .kts .lua .m .mm .pl .php .py .r .rb .rs .scala .sh .sql .svelte .swift .ts .tsx .vue。这些语言里用其他扩展名的文件，比如 .pm、.mts、.cxx，不会被读取。
 

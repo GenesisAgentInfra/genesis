@@ -19,10 +19,11 @@
 
 https://github.com/user-attachments/assets/673a3f9d-603c-4bcb-b20b-f152d53aa128
 
-Genesis turns your codebase into a business flow map and shows which of your agent's
-changes are untested or risky. It runs as a skill inside Claude Code and Codex, and
+Genesis maps what your codebase does and which modules do the work. Switch between
+business flows and module architecture, or review your agent's changes for test gaps
+and risks. Genesis runs as a skill inside Claude Code and Codex, and
 works on projects in Python, TypeScript, JavaScript, Go, Java, Rust and most other
-common languages. Python gets the most accurate results.
+common languages. Python gets the most accurate business flow analysis.
 
 ## Benchmark
 
@@ -104,7 +105,9 @@ one commit. Then ask for one of two things:
 /genesis review main
 ```
 
-`map` draws the system as it is now, so you can understand it. `review` shows what
+`map` draws the business flows and the modules behind them. To start with code,
+ask “Show me the modules and how they depend on each other.” Open a module to see
+its interface, implementation and source. `review` shows what
 changed since a revision (here `main`) and whether a test checks it. You can also just
 ask in plain language.
 

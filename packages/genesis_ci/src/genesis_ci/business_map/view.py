@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from importlib.resources import files
 
+from genesis_contracts.architecture import Architecture, CitedLocation
 from genesis_contracts.business_map import BusinessMap
 from genesis_contracts.change_report import ChangeReport
 from genesis_contracts.evidence_bundle import EvidenceBundle
@@ -34,6 +35,7 @@ def view_payload(
     report: ChangeReport | None = None,
     *,
     source_links: dict[str, dict] | None = None,
+    architecture: Architecture[CitedLocation] | None = None,
 ) -> dict:
     """What the viewer reads: the map, the change report and any source excerpts.
 
@@ -43,6 +45,11 @@ def view_payload(
     """
     return {
         "format_version": 1,
+        **(
+            {"architecture": architecture.model_dump(mode="json")}
+            if architecture is not None
+            else {}
+        ),
         "share": bundle is None or bundle.share_mode,
         "map": business_map.model_dump(mode="json", exclude_none=True, exclude={"source"}),
         "report": None
@@ -74,11 +81,17 @@ def render_view(
     report: ChangeReport | None = None,
     *,
     source_links: dict[str, dict] | None = None,
+    architecture: Architecture[CitedLocation] | None = None,
 ) -> str:
     template = viewer_template()
     if template.count(DATA_SLOT) != 1:
         raise ValueError("the viewer template has no single data slot; rebuild viewer/")
     filled = DATA_SLOT.replace(
-        "null", _embed(view_payload(business_map, bundle, report, source_links=source_links))
+        "null",
+        _embed(
+            view_payload(
+                business_map, bundle, report, source_links=source_links, architecture=architecture
+            )
+        ),
     )
     return template.replace(DATA_SLOT, filled)

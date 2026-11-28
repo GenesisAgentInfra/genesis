@@ -19,8 +19,9 @@ when it is opened.
 - Primary: product managers, founders and business people who ship software with coding
   agents and do not read the code. They need to see what the product does as business
   flows, and what a change (a PR, or an agent's uncommitted work) alters in product logic.
-- Secondary: engineers reviewing the same change, who need the code evidence behind each
-  statement.
+- Engineers reviewing a change need the code evidence behind each statement. People
+  onboarding to an unfamiliar project need to know which module owns a responsibility,
+  how a caller uses it and where to start reading.
 
 ## Product Purpose
 
@@ -28,15 +29,16 @@ Genesis turns a repository into a map of business flows backed by code evidence,
 shows what a change does to those flows: where existing tests do not cover the new
 behaviour, and the risks the agent found while reading the change. Success: a person who
 cannot read code opens the page and can say what changed for users, which flows it
-touched, what no test checks and what could break.
+touched, what no test checks and what could break. The same page maps the code modules.
+A newcomer should be able to follow a dependency from a caller to the module that
+does the work and find the source behind both.
 
 ## Positioning
 
-Code-diagram tools explain engineering structure. Genesis shows product-level flows, with
-branches and failure paths, described by the user's own coding agent and checked against
-the source by a deterministic CLI, every step backed by code evidence; and for a change,
-the before and after of the product logic placed on the flow, with a test-coverage verdict
-for each change and the risks the agent raised.
+The business view shows how a product behaves, including branches and failure paths.
+The architecture view describes the responsibilities, interfaces and dependencies of
+its modules. A change review places the before and after of the product logic on the
+flow, with a test-coverage verdict for each change and the risks the agent raised.
 
 ## Operating Context
 
@@ -50,10 +52,8 @@ for each change and the risks the agent raised.
 - `genesis map render --share` writes `view.share.html` and `graph.share.html` beside the
   normal pages, without source excerpts; those are the files people pass on. A review
   still shows the changed lines.
-- Data comes from two draft contracts in `packages/genesis_contracts`: the business map
-  (`business_map.py`, schema 0.1.0) and the change report (`change_report.py`, schema
-  0.1.0). This page only reads them. The CLI adds source excerpts from the evidence bundle
-  (`evidence_bundle.py`); `--share` leaves them out.
+- The CLI supplies the business map, change report and any submitted module architecture.
+  Normal exports carry cited source excerpts. Share exports keep the source references.
 
 ## Capabilities and Constraints
 
@@ -63,6 +63,9 @@ for each change and the risks the agent raised.
   Python and other languages is read one way per run. The pages are the same either way.
 - Changes are projected onto the current (head) map. There is no map of the base side,
   apart from removed flows and the names of removed steps.
+- Architecture describes the code captured at the session's head. Both engines check
+  source quotes for every module and dependency. The module names, interfaces and
+  dependencies are the agent's interpretation of that code.
 - Test verdicts come from reading source. Show covered as "Assessed as covered" and
   identify the agent's judgment separately from citation validation. The detail panel
   shows the scenario, assertion and detection reasoning when present; older reports
@@ -82,8 +85,12 @@ for each change and the risks the agent raised.
   that needs no script. `graph.html` keeps its own renderer and tests.
 - Fixed interface text follows the language of the content automatically. It exists in
   Chinese and English.
-- Subtraction is a requirement: one diagram of the product's flows and the change it
-  carries. The page has no export, sharing or presentation features. The canvas has zoom,
+- When the export has architecture, a reader can switch from business flows to the
+  module diagram or enter it directly at `#architecture`. A module names its
+  responsibility. Its details show the interface, implementation and source references.
+  Directed dependencies explain what the caller uses the other module for. Maps from
+  sessions without submitted architecture still open on their existing views.
+- Export and sharing are handled by the CLI. The business flow canvas has zoom,
   fit to view and a switch between light and dark. Modules and stages open and fold. A
   step opens a panel with its code and its tests, and an Input / output tab only when the
   agent described the data the step takes and returns. A flow can be walked through in
@@ -107,9 +114,11 @@ for each change and the risks the agent raised.
 
 ## Product Principles
 
-1. Show the product, not the code. Business language leads; code is evidence on request.
+1. Use names a newcomer can understand. Lead with outcomes in the business view and
+   responsibilities in the architecture view. Provide the code behind either on request.
 2. Keep every statement honest about its basis: agent synthesis or static fact, resolved
    or candidate, test verdicts read from source.
 3. Change first. When a change exists, what changed for users comes before the rest of
    the map; among the changes, a new risk comes first, then what is untested.
-4. Subtract. One diagram and the change it carries; nothing a reader did not come for.
+4. Keep one diagram in focus at a time. Put implementation details behind a module
+   and change details behind the step they affect.

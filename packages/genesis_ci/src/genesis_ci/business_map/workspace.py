@@ -37,6 +37,7 @@ from pydantic import ValidationError
 from genesis_ci.snapshot import slice_source
 from genesis_ci.snapshot_store import load_snapshot
 
+from .architecture import read_architecture_evidence
 from .carried import CARRIED
 from .changes import CHANGE_TASK, ChangeAnalysis, unchecked_entries
 from .loop import (
@@ -1000,7 +1001,7 @@ class Workspace:
     def read(self, evidence_id: str) -> dict:
         ref = self.evidence(evidence_id)
         if ref is None:
-            raise LoopError("unknown_evidence", f"No evidence {evidence_id} in this session.")
+            return read_architecture_evidence(self, evidence_id)
         return read_source(self.snapshot.source, ref)
 
     # ----- submission --------------------------------------------------------------

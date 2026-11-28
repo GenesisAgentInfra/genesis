@@ -227,6 +227,9 @@ function samples(payload: Payload): string[] {
     if (finding.source === "agent_observation") texts.push(finding.statement)
   }
   for (const risk of payload.report?.risks ?? []) texts.push(risk.statement)
+  if (!texts.some(Boolean))
+    for (const module of payload.architecture?.modules ?? [])
+      texts.push(module.name, module.responsibility)
   return texts
 }
 
@@ -255,6 +258,17 @@ export function buildModel(payload: Payload): Model {
   const evidence = new Map<string, EvidenceRef>()
   for (const ref of [...(map.evidence ?? []), ...(report?.evidence ?? [])])
     evidence.set(ref.evidence_id, ref)
+  if (payload.architecture) {
+    const { modules, dependencies } = payload.architecture
+    for (const item of [...modules, ...dependencies])
+      for (const ref of item.evidence)
+        evidence.set(ref.evidence_id, {
+          evidence_id: ref.evidence_id,
+          side: "head",
+          path: ref.path,
+          range: { start_line: ref.start_line, end_line: ref.end_line },
+        })
+  }
   const findings = new Map(
     (map.findings ?? []).map((finding) => [finding.finding_id, finding])
   )

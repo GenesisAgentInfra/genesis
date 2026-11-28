@@ -61,11 +61,25 @@ with a spec, and every clone of the project gets the same flows.
 /genesis map
 ```
 
-Or: "Draw the business flows of this project", "How does checkout work here?".
+You can also ask “How does checkout work here?” or “I’m new to this repository.
+Show me its modules and how they depend on each other.”
 
-The agent finds the ways into the system (routes, commands, jobs, handlers), groups
-them into business flows and describes each flow as steps and branches. On a large
-project it describes the main flows first and offers to do the rest.
+A full map includes two views. In the business flows, the agent groups the ways
+into the system (routes, commands, jobs, handlers) and describes them as steps and
+branches. On a large project it describes the main flows first.
+
+Select **Code architecture** to see which parts of the code own which responsibilities.
+For example, a report intake module may call report storage to save an approval
+status. The arrow points from intake to storage and says what intake uses it for.
+Open a module to see what a caller needs to know (its interface), how it does the
+work (its implementation), and the source lines behind the description. This
+use of “module” follows Matt Pocock’s [codebase-design skill](https://github.com/mattpocock/skills/blob/main/skills/engineering/codebase-design/SKILL.md#glossary).
+
+Ask for just the module architecture to skip the business flow descriptions. To add
+it to an older map, ask your agent to open its saved Genesis session, add the module
+architecture and render the page again. For either engine, the agent selects the
+modules and interprets their dependencies. The CLI matches each module’s and each
+arrow’s source quotes against that session’s frozen code.
 
 ## Where the result is
 
@@ -73,9 +87,10 @@ Genesis writes into `.genesis/out/latest/` inside your project:
 
 | File | What it is |
 | --- | --- |
-| `view.html` | The page to open. Each flow as a diagram, with the changes on it. |
-| `summary.md` | The same result as text, ready to paste into a pull request. |
-| `graph.html` | A plain outline of the same map that needs no scripts. |
+| `view.html` | Open this in a browser. Switch between business flows and module architecture when both are present. Open `view.html#architecture` to go straight to the modules. |
+| `architecture.json` | The modules, their interfaces, implementations, dependencies and source references. Written when the session has a submitted architecture. |
+| `summary.md` | The flow or change summary as text, ready to paste into a pull request. |
+| `graph.html` | A plain outline of the business flows that needs no scripts. |
 | `business-map.json` | The map as data. Its `mode` is `change` for a review. A review's map covers what the review analyzed, only the planned flows once it has a plan: it is not a map of the whole project. A map written by an earlier version has no `mode` and may be either kind. |
 | `change-report.json` | The changes and their verdicts as data. Written for a review only. |
 
@@ -255,9 +270,9 @@ not flagged, and the agent says so in its report.
 One run reads a project in one of these two ways. In a project with Python files and
 files in other languages, such as a Python backend with a TypeScript frontend, Genesis
 takes the Python way and counts the other source files: in the whole project for a
-map, in the changed files for a review. When those are the majority, the agent runs
-Genesis again the other way, which covers every language, Python
-included, without the Python analysis. Otherwise the result covers the Python files,
+map, in the changed files for a review. When those are the majority, or a module map
+needs both frontend and backend, the agent uses the agent engine. It captures all
+supported languages, including Python, in one snapshot. A Python-engine run covers the Python files,
 and changed files in other languages are listed as not analyzed. You can always ask
 for one way or the other. Neither way reads Genesis's own `.genesis/` folder or a
 folder you asked to leave out: their files are not counted, and a review gives the

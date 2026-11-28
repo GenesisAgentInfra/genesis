@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 from genesis_contracts.models import EvidenceKind, EvidenceSide
 from genesis_contracts.snapshot import SnapshotLimits, SnapshotSpec
 
+from genesis_ci.business_map.architecture import ARCHITECTURE_FILE
 from genesis_ci.business_map.store import (
     OTHER_CHANGE_LIMIT,
     keep_commit_digests,
@@ -158,7 +159,7 @@ def prepare(
     from .workspace import Workspace
 
     workspace = Workspace(repo, session_id)
-    resumed = workspace.plan is not None
+    resumed = workspace.plan is not None or (root / ARCHITECTURE_FILE).is_file()
     business_map = workspace.assemble()
     suffixes = Counter(PurePosixPath(path).suffix.lower() for path in frozen)
     return {

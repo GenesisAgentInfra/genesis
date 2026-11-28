@@ -2,16 +2,18 @@
 // A row-only map still has React Flow nodes; a genuinely empty map renders a message.
 export async function waitForMap(page) {
   await page
-    .locator("#root header")
+    .locator("#root header:visible")
+    .first()
     .waitFor({ state: "visible", timeout: 10_000 })
   await page.waitForFunction(
     () => {
       if (document.fonts.status !== "loaded") return false
-      const graph = document.querySelector("#root .react-flow")
+      const root = document.querySelector("#root")
+      const graph = [...root.querySelectorAll(".react-flow")].find((canvas) =>
+        canvas.checkVisibility()
+      )
       if (!graph)
-        return /No flow to show\.|没有可以显示的流程。/.test(
-          document.querySelector("#root").innerText
-        )
+        return /No flow to show\.|没有可以显示的流程。/.test(root.innerText)
       return (
         Number(getComputedStyle(graph).opacity) === 1 &&
         !!graph.querySelector(".react-flow__node")
@@ -32,7 +34,12 @@ export async function waitForMap(page) {
 // Offscreen steps are valid on large diagrams and can be reached by panning.
 export function inspectCards() {
   const problems = new Set()
-  const viewport = document.querySelector(".react-flow__viewport")
+  const root = document.querySelector("#root")
+  const view =
+    [...root.querySelectorAll(".react-flow")].find((canvas) =>
+      canvas.checkVisibility()
+    ) ?? root
+  const viewport = view.querySelector(".react-flow__viewport")
   // Both callers inspect automatic camera positions, before any manual zoom.
   if (viewport) {
     const scale = new DOMMatrix(getComputedStyle(viewport).transform).a
@@ -41,10 +48,13 @@ export function inspectCards() {
   }
   const name = (el) => el.closest(".react-flow__node")?.dataset.id || el.tagName
   const cards = []
-  for (const node of document.querySelectorAll(
-    ".react-flow__node-step, .react-flow__node-row, .react-flow__node-offmap"
+  for (const node of view.querySelectorAll(
+    ".react-flow__node-step, .react-flow__node-row, .react-flow__node-offmap, .react-flow__node-codeModule"
   )) {
-    const card = node.querySelector("[data-slot=card]")
+    // The entire architecture card is the button that opens its module.
+    const card = node.querySelector(
+      "[data-slot=card], [data-architecture-module]"
+    )
     if (
       card?.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     ) {
@@ -125,7 +135,7 @@ export function inspectCards() {
         )
     }
   }
-  for (const heading of document.querySelectorAll(
+  for (const heading of view.querySelectorAll(
     ".react-flow__node-module h2, .react-flow__node-flow [data-slot=card-title]"
   )) {
     inspectText(

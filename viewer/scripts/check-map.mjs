@@ -41,6 +41,44 @@ async function checkMap(browser, filename, viewport) {
         await check(`Change ${number} with details open`)
       }
     }
+    const architecture = await page
+      .locator("#genesis-data")
+      .evaluate((slot) => {
+        const architecture = JSON.parse(slot.textContent).architecture
+        return (
+          architecture && {
+            modules: architecture.modules.length,
+            dependencies: architecture.dependencies.length,
+          }
+        )
+      })
+    if (architecture) {
+      await page.goto("about:blank")
+      url.hash = "architecture"
+      await page.goto(url.href)
+      const diagram = page.locator("[data-architecture-diagram]")
+      await diagram.locator("[data-architecture-module]").first().waitFor()
+      await check("Code architecture")
+      const moduleCount = await diagram
+        .locator("[data-architecture-module]")
+        .count()
+      const labelCount = await diagram
+        .locator("[data-dependency-label]")
+        .count()
+      if (
+        moduleCount !== architecture.modules ||
+        labelCount !== architecture.dependencies
+      )
+        throw new Error(
+          `Expected ${architecture.modules} modules and ${architecture.dependencies} dependencies, found ${moduleCount} and ${labelCount}`
+        )
+      await diagram
+        .locator("[data-architecture-module]")
+        .first()
+        .click({ timeout: 5000 })
+      await page.locator("[data-architecture-details] h2").waitFor()
+      await check("Module details")
+    }
   } finally {
     await context.close()
   }

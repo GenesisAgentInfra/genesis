@@ -235,13 +235,40 @@ def map_plan(
     _map_call(action)
 
 
+@map_app.command("architecture")
+def map_architecture(
+    session: str = typer.Option(..., "--session", help=SESSION_HELP),
+    repo: Path = typer.Option(Path("."), "--repo", help=REPO_HELP),
+    submission: Path = typer.Option(
+        ..., "--input", help="Architecture JSON file; - reads standard input"
+    ),
+) -> None:
+    """Save the project's modules and their dependencies after checking their source citations."""
+    from .business_map.architecture import save_architecture
+
+    _map_call(lambda: save_architecture(_workspace(repo, session), _map_input(submission)))
+
+
 @map_app.command("status")
 def map_status(
     session: str = typer.Option(..., "--session", help=SESSION_HELP),
     repo: Path = typer.Option(Path("."), "--repo", help=REPO_HELP),
 ) -> None:
     """List tasks, their state and what is still missing."""
-    _map_call(lambda: _workspace(repo, session).status())
+    from .business_map.architecture import stored_architecture
+
+    def action():
+        workspace = _workspace(repo, session)
+        status = workspace.status()
+        architecture = stored_architecture(workspace.root)
+        if architecture is not None:
+            status["architecture"] = {
+                "modules": len(architecture.modules),
+                "dependencies": len(architecture.dependencies),
+            }
+        return status
+
+    _map_call(action)
 
 
 @map_app.command("context")
@@ -283,7 +310,7 @@ def map_query(
 def map_read(
     session: str = typer.Option(..., "--session", help=SESSION_HELP),
     evidence: str = typer.Option(
-        ..., "--evidence", help="Evidence id from `context`, `query` or `diff`"
+        ..., "--evidence", help="Evidence id from a map, diagram, query or review"
     ),
     repo: Path = typer.Option(Path("."), "--repo", help=REPO_HELP),
 ) -> None:
@@ -332,7 +359,7 @@ def map_render(
 ) -> None:
     """Write view.html and graph.html (view.share.html and graph.share.html with --share),
     summary.md and business-map.json to .genesis/out/latest/ (and .genesis/out/SESSION/),
-    plus change-report.json in a change session.
+    plus architecture.json when modules have been submitted and change-report.json in a change session.
 
     Exit 2 means a usable partial result. In a change session both pages are the head
     map with each change shown on the step it belongs to; `change-report.json` holds
@@ -340,9 +367,17 @@ def map_render(
     """
     from genesis_contracts.business_map import BusinessMap
 
+    from .business_map.architecture import ARCHITECTURE_FILE, load_architecture
     from .business_map.render import render_html, render_summary
     from .business_map.source_links import github_source_links
-    from .business_map.store import load, load_report, map_source, publish, session_root
+    from .business_map.store import (
+        evidence_bundle,
+        load,
+        load_report,
+        map_source,
+        publish,
+        session_root,
+    )
     from .business_map.view import render_view
     from .snapshot_store import load_snapshot
 
@@ -378,11 +413,11 @@ def map_render(
                         ],
                     }
                 )
-        snapshot = load_snapshot(session_root(repo, session) / "snapshot")
+        root = session_root(repo.expanduser().resolve(strict=True), session)
+        snapshot = load_snapshot(root / "snapshot")
+        architecture, architecture_refs = load_architecture(root, snapshot.source)
         # What the map was read from, so that a reader can tell whether it still matches.
-        source = map_source(
-            stored, snapshot.capture, business_map.side.value, session_root(repo, session)
-        )
+        source = map_source(stored, snapshot.capture, business_map.side.value, root)
         if source is not None:
             business_map = BusinessMap.model_validate(
                 {**business_map.model_dump(mode="json", exclude_none=True), "source": source}
@@ -390,8 +425,13 @@ def map_render(
         source_links = github_source_links(
             repo,
             snapshot.capture,
-            (*business_map.evidence, *(report.evidence if report else ())),
+            (*business_map.evidence, *(report.evidence if report else ()), *architecture_refs),
         )
+        if architecture_refs and not share and not bundle.share_mode:
+            existing = {excerpt.evidence_id for excerpt in bundle.excerpts}
+            extra = tuple(ref for ref in architecture_refs if ref.evidence_id not in existing)
+            excerpts = evidence_bundle(snapshot, extra).excerpts
+            bundle = bundle.model_copy(update={"excerpts": (*bundle.excerpts, *excerpts)})
         # The share page sits beside the private one and never replaces it.
         name = "graph.share.html" if share else "graph.html"
         # The interactive viewer is written beside the outline; --open shows the viewer.
@@ -399,11 +439,17 @@ def map_render(
         files = {
             name: render_html(business_map, None if share else bundle, report),
             view_name: render_view(
-                business_map, None if share else bundle, report, source_links=source_links
+                business_map,
+                None if share else bundle,
+                report,
+                source_links=source_links,
+                architecture=architecture,
             ),
             "summary.md": render_summary(business_map, report),
             "business-map.json": business_map.model_dump_json(indent=2, exclude_none=True) + "\n",
         }
+        if architecture is not None:
+            files[ARCHITECTURE_FILE] = architecture.model_dump_json(indent=2) + "\n"
         if report is not None:
             files["change-report.json"] = report.model_dump_json(indent=2, exclude_none=True) + "\n"
         latest = publish(repo, session, files)
@@ -427,6 +473,11 @@ def map_render(
                 "view": str(view),
                 "summary": str(latest / "summary.md"),
                 **({} if report is None else {"change_report": str(latest / "change-report.json")}),
+                **(
+                    {"architecture": str(latest / ARCHITECTURE_FILE)}
+                    if architecture is not None
+                    else {}
+                ),
                 "opened": opened,
             },
             ensure_ascii=False,

@@ -2,7 +2,8 @@
 
 Follow this file when `map prepare` reports `"engine": "agent"`. It replaces sections
 2, 3 and 5 of `SKILL.md`, except the parts of section 5 this file sends you to;
-locating the CLI, rendering and the later requests stay as described there. The pages
+locating the CLI, mapping the module architecture, rendering and the later requests
+stay as described there. The pages
 the user gets are the same. `plan` and `submit` take their JSON the way `SKILL.md`
 says: on standard input with `--input -` and a quoted heredoc, or from a file in the
 temporary directory your environment names.
@@ -31,8 +32,8 @@ request or uncommitted work, choose `--base` and `--head` as step 1 of section 5
 `SKILL.md` says; the flags mean the same here. Two things differ. This engine does
 not count the untracked files it could read, and the report does not name them:
 check `git status -s` yourself and add `--include-untracked` when new files belong to
-the change. And `resumed` is true only once a plan is accepted; accepted explanations
-are kept either way. Run `map size` first as `SKILL.md` says: here `prepare` only
+the change. An accepted plan or module architecture sets `resumed` to true.
+Accepted explanations are kept either way. Run `map size` first as `SKILL.md` says: here `prepare` only
 freezes the files and takes seconds, but the file limit applies the same way. The
 result has `session_id`, `files` (how many source files were frozen) and
 `file_types`.
@@ -48,6 +49,12 @@ reads only those. When its result has `other_languages.note`, most of the source
 in a review most of the changed source, is in other languages: run it again with
 `--engine agent`. The agent engine reads the
 Python files too, without the Python analysis.
+
+For a full map or a request for code architecture, use “Map the module architecture”
+in `SKILL.md` now. The same `genesis map architecture` submission works for this
+engine. Trace dependencies through actual uses in the captured languages, including
+registrations or message handlers where relevant. For architecture alone, render
+and open `view.html#architecture`. For a full map, continue with the plan below.
 
 ## 2. Plan
 

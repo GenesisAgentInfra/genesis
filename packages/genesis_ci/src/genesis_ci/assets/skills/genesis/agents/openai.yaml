@@ -1,6 +1,6 @@
 interface:
   display_name: "Genesis"
-  short_description: "Show what a code change does and what it could break, and map business flows, with code evidence"
+  short_description: "Map business flows and module architecture, or review a change"
   default_prompt: "Use $genesis to show what my latest commit changes, what it could break and whether tests cover it."
 policy:
   allow_implicit_invocation: true

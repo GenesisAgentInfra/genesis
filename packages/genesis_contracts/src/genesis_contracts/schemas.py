@@ -1,4 +1,5 @@
 from .agent_tasks import AgentChangeSubmission, AgentPlan
+from .architecture import Architecture, CitedLocation, QuotedLocation
 from .business_map import BusinessMap
 from .change_report import ChangeReport
 from .evidence_bundle import EvidenceBundle
@@ -6,6 +7,8 @@ from .map_tasks import ChangeSubmission, FlowSubmission, MapPlan
 
 # Draft artifacts of the local map workflow.
 MAP_MODELS = {
+    "architecture.schema.json": Architecture[CitedLocation],
+    "architecture-submission.schema.json": Architecture[QuotedLocation],
     "business-map.schema.json": BusinessMap,
     "change-report.schema.json": ChangeReport,
     "evidence-bundle.schema.json": EvidenceBundle,

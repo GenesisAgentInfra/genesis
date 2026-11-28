@@ -22,6 +22,7 @@ from genesis_contracts.map_tasks import EvidenceCite, FlowSubmission
 from genesis_contracts.models import EvidenceRef, EvidenceSide, ReferenceRange
 from pydantic import ValidationError
 
+from genesis_ci.business_map.architecture import read_architecture_evidence
 from genesis_ci.business_map.loop import (
     CHANGE_TASK,
     TOO_WIDE,
@@ -187,7 +188,7 @@ class Workspace:
     def read(self, evidence_id: str) -> dict:
         ref = self.evidence(evidence_id)
         if ref is None:
-            raise LoopError("unknown_evidence", f"No evidence {evidence_id} in this session.")
+            return read_architecture_evidence(self, evidence_id)
         return read_source(self.source, ref)
 
     def query_symbol(self, symbol_id: str) -> dict:

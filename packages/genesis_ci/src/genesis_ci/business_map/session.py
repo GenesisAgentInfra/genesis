@@ -24,6 +24,7 @@ from genesis_ci.python.extract import gc_paused
 from genesis_ci.size import left_out as size_left_out
 from genesis_ci.snapshot_store import save_snapshot
 
+from .architecture import ARCHITECTURE_FILE
 from .carried import CARRIED, carry, check_planned, latest_map, named_map, read_carried, reported
 from .python_facts import collect_file, python_facts, python_source_roots
 from .skeleton import build_skeleton
@@ -297,7 +298,11 @@ def prepare(
         (root / CARRIED).unlink(missing_ok=True)
     # Same content, same session: the plan, every accepted flow and every accepted
     # explanation of a change are kept, and the result says so.
-    resumed = planned or (root / "changes" / "accepted.json").is_file()
+    resumed = (
+        planned
+        or (root / "changes" / "accepted.json").is_file()
+        or (root / ARCHITECTURE_FILE).is_file()
+    )
     if planned:
         workspace = Workspace(repo, session_id)
         skeleton = workspace.assemble()
