@@ -1,8 +1,19 @@
-export type TextSize = "body-m" | "body-s" | "body-xl"
+export type TextSize =
+  "body-m" | "body-s" | "body-l" | "body-xl" | "display-xxs"
 
 const measurements = new Map<string, number>()
 let probe: HTMLDivElement | undefined
 const type = {
+  "body-l": {
+    em: 17,
+    line: 23,
+    classes: "font-display text-body-l font-medium",
+  },
+  "display-xxs": {
+    em: 27,
+    line: 29,
+    classes: "font-display text-display-xxs font-heavy",
+  },
   "body-m": { em: 14, line: 21, classes: "text-body-m font-medium" },
   "body-s": { em: 12, line: 17, classes: "text-body-s" },
   "body-xl": {

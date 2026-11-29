@@ -1,4 +1,5 @@
 import * as React from "react"
+import { Layers2 } from "lucide-react"
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -16,11 +17,10 @@ import {
 import { useMedia } from "@/canvas/use-media"
 import { usePresence } from "@/canvas/presence"
 import { CanvasToolbar } from "@/canvas/toolbar"
-import { wrappedHeight } from "@/canvas/text-size"
+import { singleLineWidth, wrappedHeight } from "@/canvas/text-size"
 import { useGraphicalTheme } from "@/components/graphical"
 import { largeMotionCurve } from "@/components/graphical/lib/theme-model"
 import { motionDuration } from "@/components/graphical/lib/theme-motion"
-import { MapGroupSurface } from "@/components/map-group"
 import { STRINGS } from "@/i18n"
 import type { Model } from "@/model"
 import type { CodeArchitecture, ModuleDependency } from "@/types"
@@ -28,28 +28,45 @@ import { crossingMasks } from "./crossings"
 import { ModuleDetails } from "./details"
 import { architectureDrawing } from "./drawing"
 import { DependencyMarkers, EDGES, NODES, Pick } from "./nodes"
+import "./architecture.css"
 
 type SystemNode = Node<
   { name: string; count: string; isSystem: boolean },
   "systemHeading"
 >
 type GroupNode = Node<
-  { id: string; name: string; headerHeight: number; moduleIds: string[] },
+  {
+    id: string
+    name: string
+    headerHeight: number
+    moduleIds: string[]
+    pigment: string
+  },
   "architectureGroup"
 >
 
+// The same subsystem keeps its color when the diagram reorders on a narrow screen.
+const GROUP_PIGMENTS = [
+  "var(--color-2)",
+  "var(--color-4)",
+  "var(--color-3)",
+  "var(--neutral-5)",
+]
+
 function SystemHeading({ data }: NodeProps<SystemNode>) {
   return (
-    <div className="pointer-events-none flex h-full flex-wrap content-end items-center gap-x-m gap-y-xs pb-m">
-      <h1
-        data-architecture-system={data.isSystem ? "" : undefined}
-        className="font-display text-body-xl font-heavy [overflow-wrap:anywhere] text-ink"
-      >
-        {data.name}
-      </h1>
-      <span className="shrink-0 corner-s bg-ink/[0.05] px-s text-body-s font-medium text-ink-3 tabular-nums">
-        {data.count}
-      </span>
+    <div className="pointer-events-none flex h-full items-end pb-l">
+      <div className="flex w-full items-baseline justify-between gap-l border-b border-line pb-l">
+        <h1
+          data-architecture-system={data.isSystem ? "" : undefined}
+          className="min-w-0 font-display text-display-xxs font-heavy [overflow-wrap:anywhere] text-ink"
+        >
+          {data.name}
+        </h1>
+        <span className="shrink-0 text-body-s font-regular text-ink-3 tabular-nums">
+          {data.count}
+        </span>
+      </div>
     </div>
   )
 }
@@ -61,13 +78,25 @@ function Group({ data }: NodeProps<GroupNode>) {
       role="group"
       aria-label={data.name}
       aria-owns={data.moduleIds.join(" ")}
-      className="pointer-events-none h-full w-full rounded-3xl ring-1 ring-line"
+      className="architecture-region pointer-events-none flex h-full w-full flex-col"
+      style={{ "--region-pigment": data.pigment } as React.CSSProperties}
     >
-      <MapGroupSurface height={data.headerHeight}>
-        <h2 className="text-body-m font-medium [overflow-wrap:anywhere] text-ink">
+      <div
+        className="flex shrink-0 items-center gap-m"
+        style={{ height: data.headerHeight - 12 }}
+      >
+        <Layers2
+          aria-hidden
+          className="architecture-region-mark size-5 shrink-0"
+        />
+        <h2 className="min-w-0 font-display text-body-l font-medium [overflow-wrap:anywhere] text-ink">
           {data.name}
         </h2>
-      </MapGroupSurface>
+      </div>
+      <div
+        aria-hidden
+        className="architecture-region-surface min-h-0 flex-1 corner-m"
+      />
     </div>
   )
 }
@@ -132,11 +161,26 @@ function Diagram({
   }, [architecture.system, drawing])
   const title = architecture.system?.name ?? t.moduleDependencies
   const titleX = drawing.groups[0]?.x ?? 6
-  const titleWidth = Math.min(
-    Math.max(200, drawing.width - titleX),
-    narrow ? 310 : 840
+  const groupRight = drawing.groups.reduce(
+    (right, g) => Math.max(right, g.x + g.width),
+    titleX
   )
-  const titleHeight = wrappedHeight(title, titleWidth - 90, "body-xl") + 36
+  // In a stacked map the heading can use the space above the dependency tracks.
+  const headingRight =
+    narrow || !drawing.groups.length ? drawing.width : groupRight
+  const titleWidth = Math.min(
+    Math.max(220, headingRight - titleX),
+    narrow ? Math.max(220, width - 48) : 960
+  )
+  const count = architecture.subsystems
+    ? t.subsystemCount(architecture.subsystems.length)
+    : t.codeModuleCount(architecture.modules.length)
+  const titleHeight =
+    wrappedHeight(
+      title,
+      titleWidth - singleLineWidth(count, "body-s") - 16,
+      "display-xxs"
+    ) + 40
   const bounds = React.useMemo(
     () => ({
       x: 0,
@@ -161,12 +205,16 @@ function Diagram({
       focusable: false,
       data: {
         name: title,
-        count: architecture.subsystems
-          ? t.subsystemCount(architecture.subsystems.length)
-          : t.codeModuleCount(architecture.modules.length),
+        count,
         isSystem: !!architecture.system,
       },
     }
+    const pigments = new Map(
+      architecture.subsystems?.map((group, i) => [
+        group.id,
+        GROUP_PIGMENTS[i % GROUP_PIGMENTS.length],
+      ])
+    )
     const groups: GroupNode[] = drawing.groups.map((group, index) => ({
       id: `subsystem-${index}`,
       type: "architectureGroup",
@@ -180,13 +228,23 @@ function Diagram({
       focusable: false,
       data: {
         ...group,
+        pigment: pigments.get(group.id)!,
         moduleIds: drawing.nodes
           .filter((n) => n.data.module.subsystem === group.id)
           .map((n) => `architecture-card-${n.id}`),
       },
     }))
     return [titleNode, ...groups, ...drawing.nodes]
-  }, [architecture, drawing, title, titleWidth, titleHeight, titleX, bounds, t])
+  }, [
+    architecture,
+    drawing,
+    title,
+    titleWidth,
+    titleHeight,
+    titleX,
+    bounds,
+    count,
+  ])
   const screen = React.useMemo(
     () => ({ width, height, headline: 0, narrow }),
     [width, height, narrow]

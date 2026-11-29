@@ -110,7 +110,9 @@ function ModuleCard({ id, data }: NodeProps<ModuleNode>) {
         )}
       >
         <CompactNodeTitle
-          icon={<ModuleTile small className="size-6" />}
+          icon={
+            module.subsystem ? null : <ModuleTile small className="size-6" />
+          }
           title={module.name}
         />
       </NodeCard>

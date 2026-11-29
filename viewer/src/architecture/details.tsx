@@ -27,15 +27,13 @@ export function ModuleDetails({
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true })
   }, [module.id])
-  const fields = [
-    [t.moduleResponsibility, module.responsibility],
-    ...(module.input && module.outcome
+  const contract =
+    module.input && module.outcome
       ? [
           [t.moduleInput, module.input],
           [t.moduleOutcome, module.outcome],
         ]
-      : [[t.moduleInterface, module.interface]]),
-  ]
+      : [[t.moduleInterface, module.interface]]
   return (
     <FloatingPanel
       data-architecture-details
@@ -53,15 +51,30 @@ export function ModuleDetails({
         t={t}
       >
         <InspectorBody>
-          <div className="min-w-0 space-y-xl">
-            {fields.map(([label, value]) => (
-              <section className="min-w-0 space-y-s" key={label}>
-                <h3 className="text-body-m font-medium">{label}</h3>
-                <p className="text-body-m [overflow-wrap:anywhere] whitespace-pre-line text-ink-2">
-                  {value}
-                </p>
-              </section>
-            ))}
+          <div className="-mt-xl min-w-0">
+            <section className="space-y-s">
+              <h3 className="text-body-s font-medium text-ink-2">
+                {t.moduleResponsibility}
+              </h3>
+              <p className="text-body-l [overflow-wrap:anywhere] whitespace-pre-line text-ink">
+                {module.responsibility}
+              </p>
+            </section>
+            <div className="mt-xl grid grid-cols-[auto_minmax(0,1fr)] gap-x-xl gap-y-l border-t border-line pt-xl">
+              {contract.map(([label, value]) => (
+                <section
+                  key={label}
+                  className="col-span-full grid grid-cols-subgrid items-baseline"
+                >
+                  <h3 className="text-body-s font-medium text-ink-2">
+                    {label}
+                  </h3>
+                  <p className="text-body-m [overflow-wrap:anywhere] whitespace-pre-line text-ink">
+                    {value}
+                  </p>
+                </section>
+              ))}
+            </div>
           </div>
         </InspectorBody>
       </InspectorCard>

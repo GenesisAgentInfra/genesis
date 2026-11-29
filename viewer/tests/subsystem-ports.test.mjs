@@ -141,8 +141,37 @@ test("desktop groups face their actual collaborators with direct two-bend routes
   const get = (id) => frames.find((g) => g.id === id)
   assert.equal(get("model").x, get("delivery").x)
   assert.equal(get("source").x, get("review").x)
+  assert.equal(get("model").y, get("source").y)
+  assert.equal(get("delivery").y, get("review").y)
   assert.ok(get("source").y < get("review").y)
   assert.ok(get("model").y < get("delivery").y)
   assert.ok(routes.every((route) => route.points.length <= 4))
   separateRuns(routes)
+})
+
+test("a tall subsystem does not leave an empty row in the adjacent column", () => {
+  const diagram = system(
+    { tall: callers, short: ["one"], next: ["two"], last: ["three"] },
+    []
+  )
+  const { frames } = subsystemLayout(diagram, false)
+  const [tall, short, next, last] = ["tall", "short", "next", "last"].map(
+    (id) => frames.find((frame) => frame.id === id)
+  )
+  assert.equal(last.x, short.x)
+  assert.ok(last.y < tall.y + tall.height)
+  assert.ok(next.y >= tall.y + tall.height)
+})
+
+test("stacked groups keep a common left margin and dock labels on the right", () => {
+  const diagram = system({ orders: ["submit"], stock: ["reserve"] }, [
+    ["submit", "reserve"],
+  ])
+  const { frames, routes, ports, labelRects } = subsystemLayout(diagram, true)
+  assert.equal(frames[0].x, frames[1].x)
+  assert.ok(frames[0].x <= 32)
+  assert.equal(ports.get("submit")[0].side, "right")
+  assert.equal(ports.get("reserve")[0].side, "right")
+  const target = frames.find((frame) => frame.id === "stock")
+  assert.ok(labelRects.get(routes[0].dependency).x >= target.x + target.width)
 })

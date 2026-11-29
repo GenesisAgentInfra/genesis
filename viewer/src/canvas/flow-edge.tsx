@@ -192,6 +192,7 @@ export function DiagramLine({
         <EdgeLabelRenderer>
           <div
             data-dependency-label={markerPrefix ? "" : undefined}
+            data-traced={markerPrefix && dark ? "" : undefined}
             className={cn(
               "map-edge-label nodrag nopan absolute w-max text-body-s font-medium whitespace-nowrap",
               // On the colour of the flow's card, so a line crossing behind it does not

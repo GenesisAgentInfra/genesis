@@ -1,0 +1,23 @@
+/* A section is a field on the canvas. The white surfaces inside it are the controls. */
+.architecture-region-surface {
+  background: color-mix(in oklab, var(--region-pigment) 22%, var(--flow));
+}
+
+.architecture-region-mark {
+  color: color-mix(in oklab, var(--region-pigment) 47%, var(--ink));
+}
+
+[data-theme="dark"] .architecture-region-surface {
+  background: color-mix(in oklab, var(--region-pigment) 11%, var(--flow));
+}
+
+[data-architecture-diagram] [data-dependency-label] {
+  background: transparent;
+  color: color-mix(in oklab, var(--ink-3) 65%, var(--ink-2));
+  font-weight: var(--weight-regular);
+}
+
+[data-architecture-diagram] [data-dependency-label][data-traced] {
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+}

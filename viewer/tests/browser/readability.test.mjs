@@ -338,6 +338,32 @@ for (const viewport of [
       0
     )
     await drawing.locator("[data-dependency-label]").first().waitFor()
+    const type = await drawing.evaluate((canvas) => {
+      const system = canvas.querySelector("[data-architecture-system]")
+      const size = (el) => parseFloat(getComputedStyle(el).fontSize)
+      return {
+        system: size(system),
+        subsystem: size(
+          canvas.querySelector("[data-architecture-subsystem] h2")
+        ),
+        module: size(
+          canvas.querySelector("[data-architecture-module] span[title]")
+        ),
+        label: size(canvas.querySelector("[data-dependency-label]")),
+        headingLines:
+          system.offsetHeight / parseFloat(getComputedStyle(system).lineHeight),
+      }
+    })
+    assert.ok(
+      type.system > type.subsystem &&
+        type.subsystem > type.module &&
+        type.module > type.label
+    )
+    assert.equal(
+      type.headingLines,
+      1,
+      "the short system name fits beside the subsystem count"
+    )
     assert.deepEqual(
       (
         await drawing.locator("[data-dependency-label]").allTextContents()

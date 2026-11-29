@@ -33,7 +33,6 @@ interface Group {
   col: number
   members: SystemModule[]
   skip: Wire[]
-  head: number
 }
 interface Wire {
   id: string
@@ -67,7 +66,6 @@ function orderedColumns(data: SystemArchitecture, narrow: boolean) {
     col: 0,
     members: data.modules.filter((m) => m.subsystem === g.id),
     skip: [] as Wire[],
-    head: 0,
   }))
   const byId = new Map(groups.map((g) => [g.id, g]))
   const back = backEdges(
@@ -277,14 +275,14 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
       ? delta > 0
         ? "bottom"
         : "top"
-      : internal || a.col < b.col
+      : narrow || internal || a.col < b.col
         ? "right"
         : "left"
     const targetSide = local
       ? delta > 0
         ? "top"
         : "bottom"
-      : internal || a.col > b.col
+      : narrow || internal || a.col > b.col
         ? "right"
         : "left"
     const sourceSeam = internal
@@ -335,7 +333,7 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
     }
     return wire
   })
-  const cardWidth = narrow ? 182 : 226
+  const cardWidth = narrow ? 182 : 248
   const cards = new Map<string, Rect>(),
     frames: GroupBox[] = []
   const obstacles: Rect[] = []
@@ -385,18 +383,49 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
       peerRow
     )
   }
-  for (const [c, col] of cols.entries()) {
-    right += PAD + tracks(seam(c), right + PAD) + PAD
+  const groupWidth = (g: Group) => cardWidth + 2 * PAD + innerWidth(g)
+  const columns = cols.map((groups, c) => {
+    right += (narrow && c === 0 ? 0 : PAD) + tracks(seam(c), right + PAD) + PAD
     const x = right + sideLabels[c].left
-    let y = 0,
-      colRight = x
-    for (const g of col) {
-      const width = cardWidth + 2 * PAD + innerWidth(g)
-      g.head = Math.max(44, wrappedHeight(g.name, width - 48, "body-m") + 24)
-      const start = y
-      obstacles.push({ x, y, width, height: g.head })
-      lanes.add(y - 16)
-      y += g.head
+    for (const g of groups)
+      if (g.skip.length)
+        tracks(
+          `group-${g.id}`,
+          x +
+            PAD +
+            cardWidth +
+            DOCK_GAP +
+            Math.max(...g.skip.map((w) => w.width)) +
+            TRACK_GAP
+        )
+    right = x + Math.max(0, ...groups.map(groupWidth)) + sideLabels[c].right
+    return { x, groups, nextY: 0 }
+  })
+  right += PAD + tracks(seam(cols.length), right + PAD) + PAD
+
+  const groupGap = 48
+  const rowCount = Math.max(0, ...cols.map((col) => col.length))
+  for (let row = 0; row < rowCount; row++) {
+    // Align peer headings when only a small gap is needed. Tall groups keep their own rhythm.
+    if (columns.length === 2) {
+      const [a, b] = columns
+      if (
+        a.groups[row] &&
+        b.groups[row] &&
+        Math.abs(a.nextY - b.nextY) <= groupGap
+      )
+        a.nextY = b.nextY = Math.max(a.nextY, b.nextY)
+    }
+    for (const col of columns) {
+      const g = col.groups[row]
+      if (!g) continue
+      const { x, nextY: start } = col
+      const width = groupWidth(g)
+      const headerHeight =
+        Math.max(48, wrappedHeight(g.name, width - 57, "body-l") + 24) + 10
+      obstacles.push({ x, y: start, width, height: headerHeight })
+      lanes.add(start - 16)
+      let y = start + headerHeight
       for (const m of g.members) {
         const slots = ports.get(m.id)!
         let height = compactCardHeight(m.name, cardWidth)
@@ -433,26 +462,13 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
         y: start,
         width,
         height: y - start,
-        headerHeight: g.head,
+        headerHeight,
       })
-      if (g.skip.length)
-        tracks(
-          `group-${g.id}`,
-          x +
-            PAD +
-            cardWidth +
-            DOCK_GAP +
-            Math.max(...g.skip.map((w) => w.width)) +
-            TRACK_GAP
-        )
-      colRight = Math.max(colRight, x + width)
       bottom = Math.max(bottom, y)
       lanes.add(y + 14)
-      y += 48
+      col.nextY = y + groupGap
     }
-    right = colRight + sideLabels[c].right
   }
-  right += PAD + tracks(seam(cols.length), right + PAD) + PAD
 
   const at = (slot: PortSlot): Point => {
     const card = cards.get(slot.module)!

@@ -87,7 +87,9 @@ flow, with a test-coverage verdict for each change and the risks the agent raise
 - When the export has architecture, a reader can switch from business flows to the
   module diagram or enter it directly at `#architecture`. Both views use the same
   compact cards, orthogonal connectors, canvas controls and floating details panel. A module
-  card shows its name inside its subsystem. The system name heads the diagram.
+  card shows its name inside its subsystem. The system name heads the diagram, with a
+  smaller heading above each subsystem's shaded area. On narrow screens the subsystems
+  form one column, with the dependencies between them routed to its right.
   Selecting a module shows its purpose, input and outcome. Older sessions with a
   single interface description display that description alongside the purpose.
   Each dependency attaches separately to both module cards. Hovering a line or focusing
