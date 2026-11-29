@@ -2,7 +2,11 @@
 import { realpath } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import { chromium } from "playwright"
-import { inspectCards, waitForMap } from "./readability.mjs"
+import {
+  inspectCards,
+  inspectDependencyPorts,
+  waitForMap,
+} from "./readability.mjs"
 
 async function checkMap(browser, filename, viewport) {
   const url = pathToFileURL(await realpath(filename))
@@ -47,6 +51,7 @@ async function checkMap(browser, filename, viewport) {
         const architecture = JSON.parse(slot.textContent).architecture
         return (
           architecture && {
+            grouped: Boolean(architecture.system),
             modules: architecture.modules.length,
             dependencies: architecture.dependencies.length,
           }
@@ -72,6 +77,10 @@ async function checkMap(browser, filename, viewport) {
         throw new Error(
           `Expected ${architecture.modules} modules and ${architecture.dependencies} dependencies, found ${moduleCount} and ${labelCount}`
         )
+      if (architecture.grouped) {
+        const problems = await page.evaluate(inspectDependencyPorts)
+        if (problems.length) throw new Error(problems.join("\n"))
+      }
       await diagram
         .locator("[data-architecture-module]")
         .first()

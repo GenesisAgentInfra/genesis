@@ -146,3 +146,66 @@ export function inspectCards() {
   }
   return { cards: cards.length, problems: [...problems] }
 }
+
+// Inspect the path that Chromium actually paints, including its zoom transform.
+// Counting SVG markers alone misses several arrows drawn on top of one another.
+export function inspectDependencyPorts() {
+  const diagram = document.querySelector("[data-architecture-diagram]")
+  const cards = new Map(
+    Array.from(diagram.querySelectorAll("[data-architecture-module]"), (el) => [
+      el.dataset.architectureModule,
+      el.getBoundingClientRect(),
+    ])
+  )
+  const problems = []
+  const ports = new Map()
+  for (const edge of diagram.querySelectorAll(".react-flow__edge")) {
+    const path = edge.querySelector("path.react-flow__edge-path[marker-end]")
+    if (!path) {
+      problems.push("Missing arrow on " + edge.getAttribute("aria-label"))
+      continue
+    }
+    const transform = path.getScreenCTM()
+    const scale = transform.a
+    for (const [module, distance] of [
+      [edge.dataset.sourceModule, 0],
+      [edge.dataset.targetModule, path.getTotalLength()],
+    ]) {
+      const card = cards.get(module)
+      if (!card) {
+        problems.push("Unknown endpoint for " + edge.getAttribute("aria-label"))
+        continue
+      }
+      const point = path.getPointAtLength(distance).matrixTransform(transform)
+      const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
+      const gap =
+        Math.min(
+          ...[card.left, card.right].map((x) =>
+            Math.hypot(
+              point.x - x,
+              point.y - clamp(point.y, card.top, card.bottom)
+            )
+          ),
+          ...[card.top, card.bottom].map((y) =>
+            Math.hypot(
+              point.y - y,
+              point.x - clamp(point.x, card.left, card.right)
+            )
+          )
+        ) / scale
+      if (gap > 2)
+        problems.push(`Endpoint floats ${gap.toFixed(1)}px from ${module}`)
+      const existing = ports.get(module) ?? []
+      // The shipped arrowhead spans seven native pixels across the stroke.
+      if (
+        existing.some(
+          (p) => Math.hypot(p.x - point.x, p.y - point.y) < 8 * scale
+        )
+      )
+        problems.push(`Indistinguishable dependency endpoints on ${module}`)
+      existing.push(point)
+      ports.set(module, existing)
+    }
+  }
+  return problems
+}

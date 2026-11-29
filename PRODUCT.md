@@ -86,11 +86,12 @@ flow, with a test-coverage verdict for each change and the risks the agent raise
   Chinese and English.
 - When the export has architecture, a reader can switch from business flows to the
   module diagram or enter it directly at `#architecture`. Both views use the same
-  compact cards, connector routing, canvas controls and floating details panel. A module
+  compact cards, orthogonal connectors, canvas controls and floating details panel. A module
   card shows its name inside its subsystem. The system name heads the diagram.
   Selecting a module shows its purpose, input and outcome. Older sessions with a
   single interface description display that description alongside the purpose.
-  Directed dependencies explain what the caller uses the other module for. Maps from
+  Each dependency attaches separately to both module cards. Hovering a line or focusing
+  it with the keyboard highlights the relationship and both modules. Maps from
   sessions without submitted architecture still open on their existing views.
 - Export and sharing are handled by the CLI. The business flow canvas has zoom,
   fit to view and a switch between light and dark. Modules and stages open and fold. A

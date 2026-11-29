@@ -1,10 +1,16 @@
 import type { Point } from "./graph"
 
+export const CORNER_RADIUS = 10
+
 /**
  * A path through points at right angles, its corners rounded. A corner gives way on a run
  * too short for it, unless `full` keeps every corner at the whole radius.
  */
-export function orthogonal(points: Point[], radius = 10, full = false): string {
+export function orthogonal(
+  points: Point[],
+  radius = CORNER_RADIUS,
+  full = false
+): string {
   // Points on one line with their neighbours add nothing but a kink.
   const kept = points.filter((point, index) => {
     const before = points[index - 1]

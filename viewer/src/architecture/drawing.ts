@@ -6,18 +6,23 @@ import {
   type Point,
 } from "@/canvas/graph"
 import { backEdges } from "@/flow-graph"
-import type { CodeArchitecture } from "@/types"
-import { subsystemLayout } from "./subsystems"
+import type { CodeArchitecture, ModuleDependency } from "@/types"
+import { subsystemLayout, type ModulePort } from "./subsystems"
+import { attachLanePorts, LEGACY_PORT_SPACING } from "./legacy-ports"
 
-/** Use the same lanes, ports, label placements and return paths as business steps. */
-function flatDrawing(data: CodeArchitecture, span = 1280) {
+/** Older ungrouped maps keep the business canvas lane and return-path layout. */
+function flatDrawing(
+  data: CodeArchitecture,
+  describe: (edge: ModuleDependency) => string,
+  span = 1280
+) {
   const keys = new Map(data.modules.map((module, i) => [module.id, `m${i}`]))
   const neighbors = new Map(
     data.modules.map((module) => [module.id, new Set<string>()])
   )
   const returning = backEdges([...keys.keys()], data.dependencies)
-  const inputs = new Set<string>()
-  const outputs = new Set<string>()
+  const inputs = new Map<string, number>()
+  const outputs = new Map<string, number>()
   const routed: (FlowEdge & {
     dependency: CodeArchitecture["dependencies"][number]
   })[] = []
@@ -26,8 +31,8 @@ function flatDrawing(data: CodeArchitecture, span = 1280) {
     const from = keys.get(source),
       to = keys.get(target)
     if (!from || !to) continue
-    inputs.add(target)
-    outputs.add(source)
+    inputs.set(target, (inputs.get(target) ?? 0) + 1)
+    outputs.set(source, (outputs.get(source) ?? 0) + 1)
     neighbors.get(source)!.add(target)
     neighbors.get(target)!.add(source)
     routed.push({
@@ -35,8 +40,8 @@ function flatDrawing(data: CodeArchitecture, span = 1280) {
       id: `d${index}`,
       source: from,
       target: to,
-      sourceHandle: "out",
-      targetHandle: "in",
+      sourceHandle: `out-${index}`,
+      targetHandle: `in-${index}`,
       data: {
         label,
         back: returning.has(dependency),
@@ -50,19 +55,27 @@ function flatDrawing(data: CodeArchitecture, span = 1280) {
     position: { x: 0, y: 0 },
     data: {
       module,
-      ports: [] as string[],
+      ports: [] as ModulePort[],
       neighbors: neighbors.get(module.id)!,
-      hasIn: inputs.has(module.id),
-      hasOut: outputs.has(module.id),
       width: 0,
       slot: 0,
     },
   }))
   const { w, h } = arrangeLanes(placed, routed, span, {
     nameOf: (d) => d.module.name,
-    isStart: (d) => !d.hasIn,
-    heightOf: (d) => compactCardHeight(d.module.name, d.width),
+    isStart: (d) => !inputs.has(d.module.id),
+    heightOf: ({ module, width }) => {
+      const fan = Math.max(
+        inputs.get(module.id) ?? 0,
+        outputs.get(module.id) ?? 0
+      )
+      return Math.max(
+        compactCardHeight(module.name, width),
+        LEGACY_PORT_SPACING * (fan + 1)
+      )
+    },
   })
+  attachLanePorts(placed, routed)
   // A return lane can wrap around the first and last column. Keep it within the frame.
   const corners = routed.flatMap((edge) => edge.data?.points ?? [])
   const dx = 16 - Math.min(0, ...corners.map((p) => p.x))
@@ -81,8 +94,9 @@ function flatDrawing(data: CodeArchitecture, span = 1280) {
       id: edge.id,
       source: edge.source,
       target: edge.target,
-      sourceHandle: "out",
-      targetHandle: "in",
+      sourceHandle: edge.sourceHandle!,
+      targetHandle: edge.targetHandle!,
+      ariaLabel: describe(edge.dependency),
       type: "dependency" as const,
       data: {
         dependency: edge.dependency,
@@ -101,17 +115,15 @@ function flatDrawing(data: CodeArchitecture, span = 1280) {
 }
 
 export function architectureDrawing(data: CodeArchitecture, narrow = false) {
+  const names = new Map(data.modules.map((module) => [module.id, module.name]))
+  const describe = ({ source, target, label }: ModuleDependency) =>
+    `${names.get(source)} → ${names.get(target)} · ${label}`
   if (!data.system) {
-    const legacy = flatDrawing(data)
+    const legacy = flatDrawing(data, describe)
     return { ...legacy, groups: [], top: 0 }
   }
   const layout = subsystemLayout(data, narrow)
   const keys = new Map(data.modules.map((module, i) => [module.id, `m${i}`]))
-  const ports = new Map(data.modules.map((m) => [m.id, new Set<string>()]))
-  for (const edge of layout.routes) {
-    ports.get(edge.dependency.source)!.add(edge.sourceHandle)
-    ports.get(edge.dependency.target)!.add(edge.targetHandle)
-  }
   const nodes = data.modules.map((module) => {
     const { x, y, width, height } = layout.modules.get(module.id)!
     const sources = layout.incoming.get(module.id)!
@@ -128,9 +140,7 @@ export function architectureDrawing(data: CodeArchitecture, narrow = false) {
           ...sources.map((e) => e.source),
           ...targets.map((e) => e.target),
         ]),
-        hasIn: ports.get(module.id)!.has("in"),
-        hasOut: ports.get(module.id)!.has("out"),
-        ports: [...ports.get(module.id)!],
+        ports: layout.ports.get(module.id) ?? [],
         width,
         slot: height,
       },
@@ -143,6 +153,7 @@ export function architectureDrawing(data: CodeArchitecture, narrow = false) {
       target: keys.get(dependency.target)!,
       sourceHandle,
       targetHandle,
+      ariaLabel: describe(dependency),
       type: "dependency" as const,
       data: { dependency, points, labelAt, back: false },
     })

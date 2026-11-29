@@ -5,7 +5,11 @@ import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { chromium } from "playwright"
-import { inspectCards, waitForMap } from "../../scripts/readability.mjs"
+import {
+  inspectCards,
+  inspectDependencyPorts,
+  waitForMap,
+} from "../../scripts/readability.mjs"
 
 const root = new URL("../../", import.meta.url)
 const asset = new URL(
@@ -373,6 +377,66 @@ for (const viewport of [
     assert.equal(await architecture.getAttribute("aria-selected"), "true")
   })
 }
+
+test("each dependency has distinct endpoints and can be traced individually", async (t) => {
+  const payload = await loadSample("map")
+  const architecture = architectureSample()
+  const reader = {
+    ...architecture.modules[0],
+    id: "reader",
+    name: "Customer portal",
+  }
+  architecture.modules.push(reader)
+  const cite = architecture.dependencies[0].evidence
+  architecture.dependencies = [
+    ["api", "store", "Save order"],
+    ["reader", "store", "Read order"],
+    ["config", "store", "Apply defaults"],
+    ["api", "config", "Read settings"],
+  ].map(([source, target, label]) => ({
+    source,
+    target,
+    label,
+    evidence: cite,
+  }))
+  payload.architecture = architecture
+  const page = await openExport(t, payload, { width: 1440, height: 900 })
+  await page.locator('[data-view="architecture"]').click()
+  const edge = page.locator(
+    '[data-source-module="reader"][data-target-module="store"]'
+  )
+  await edge.waitFor()
+  await waitForMap(page)
+  assert.deepEqual(await page.evaluate(inspectDependencyPorts), [])
+  const name = await edge.getAttribute("aria-label")
+  for (const term of ["Customer portal", "Order store", "Read order"])
+    assert.ok(name.includes(term))
+  const active = page.locator(".react-flow__edge-path[data-impact]")
+  await edge.focus()
+  await active.waitFor()
+  assert.equal(await edge.locator("[data-impact]").count(), 1)
+  assert.equal(await active.count(), 1)
+  await page.keyboard.press("Tab")
+  assert.equal(await edge.locator("[data-impact]").count(), 0)
+  const point = await edge
+    .locator(".react-flow__edge-path")
+    .evaluate((path) => {
+      const { x, y } = path
+        .getPointAtLength(path.getTotalLength() - 11)
+        .matrixTransform(path.getScreenCTM())
+      return { x, y }
+    })
+  await page.mouse.move(point.x, point.y)
+  await edge.locator("[data-impact]").waitFor({ state: "attached" })
+  assert.equal(await active.count(), 1)
+  const next = page.locator(
+    '[data-source-module="api"][data-target-module="config"]'
+  )
+  await next.focus()
+  await next.locator("[data-impact]").waitFor({ state: "attached" })
+  assert.equal(await edge.locator("[data-impact]").count(), 0)
+  assert.equal(await page.locator("[data-architecture-details]").count(), 0)
+})
 
 test("a saved flat map keeps its original interface", async (t) => {
   const payload = await loadSample("map")

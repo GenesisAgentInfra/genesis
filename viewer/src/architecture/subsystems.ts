@@ -1,7 +1,11 @@
 import { compactCardHeight, EDGE_LABEL_LIMIT, type Point } from "@/canvas/graph"
 import { singleLineWidth, wrappedHeight } from "@/canvas/text-size"
 import { backEdges } from "@/flow-graph"
-import type { ModuleDependency, SystemArchitecture } from "@/types"
+import type {
+  SystemModule,
+  ModuleDependency,
+  SystemArchitecture,
+} from "@/types"
 
 interface Rect extends Point {
   width: number
@@ -12,360 +16,722 @@ interface GroupBox extends Rect {
   name: string
   headerHeight: number
 }
-interface Dock {
-  y: number
-  x: number
+export interface ModulePort {
+  id: string
+  type: "source" | "target"
+  side: "left" | "right" | "top" | "bottom"
+  offset: number
+}
+interface PortSlot extends ModulePort {
+  edge: Wire
+  module: string
+  seam: string
+}
+interface Group {
+  id: string
+  name: string
+  col: number
+  members: SystemModule[]
+  skip: Wire[]
+  head: number
+}
+interface Wire {
+  id: string
+  dependency: ModuleDependency
   width: number
+  local: boolean
+  source: PortSlot
+  target: PortSlot
+}
+interface Visit {
+  wire: Wire
+  rail: number
 }
 const PAD = 16
-const PORT = 3.5
-const INSET = 14
-const PITCH = 31
 const LABEL_H = 20
+const TRACK_GAP = 12
+const DOCK_GAP = 10
 export const VERTICAL_PORT_INSET = 12
 
-/** Lay providers after their consumers. Cycles keep their original edge direction. */
-function levels(data: SystemArchitecture) {
+/** Keep cyclic relations facing their real destination, while ranking the remaining DAG. */
+function orderedColumns(data: SystemArchitecture, narrow: boolean) {
   const owner = new Map(data.modules.map((m) => [m.id, m.subsystem]))
-  const pairs = new Map<string, { source: string; target: string }>()
-  for (const edge of data.dependencies) {
-    const source = owner.get(edge.source)!,
-      target = owner.get(edge.target)!
-    if (source !== target)
-      pairs.set(JSON.stringify([source, target]), { source, target })
+  const deps = data.dependencies
+    .map((e) => ({
+      source: owner.get(e.source)!,
+      target: owner.get(e.target)!,
+    }))
+    .filter((e) => e.source !== e.target)
+  const groups = data.subsystems.map((g) => ({
+    ...g,
+    col: 0,
+    members: data.modules.filter((m) => m.subsystem === g.id),
+    skip: [] as Wire[],
+    head: 0,
+  }))
+  const byId = new Map(groups.map((g) => [g.id, g]))
+  const back = backEdges(
+    groups.map((g) => g.id),
+    deps
+  )
+  const forward = deps.filter((e) => !back.has(e))
+  const incoming = new Map(groups.map((g) => [g.id, 0]))
+  const next = new Map(groups.map((g) => [g.id, [] as string[]]))
+  for (const { source, target } of forward) {
+    incoming.set(target, incoming.get(target)! + 1)
+    next.get(source)!.push(target)
   }
-  const ids = data.subsystems.map((g) => g.id)
-  const bridges = [...pairs.values()]
-  const back = backEdges(ids, bridges)
-  const next = new Map(ids.map((id) => [id, [] as string[]]))
-  const incoming = new Map(ids.map((id) => [id, 0]))
-  const level = new Map(ids.map((id) => [id, 0]))
-  for (const edge of bridges) {
-    if (back.has(edge)) continue
-    next.get(edge.source)!.push(edge.target)
-    incoming.set(edge.target, incoming.get(edge.target)! + 1)
+  const queue = groups.filter((g) => !incoming.get(g.id))
+  for (let i = 0; i < queue.length; i++)
+    for (const id of next.get(queue[i].id)!) {
+      const g = byId.get(id)!
+      g.col = Math.max(g.col, queue[i].col + 1)
+      incoming.set(id, incoming.get(id)! - 1)
+      if (!incoming.get(id)) queue.push(g)
+    }
+  if (!deps.length && !narrow) {
+    const columns = Math.min(3, Math.ceil(Math.sqrt(groups.length)))
+    groups.forEach((g, i) => {
+      g.col = i % columns
+    })
   }
-  const queue = ids.filter((id) => !incoming.get(id))
-  for (let i = 0; i < queue.length; i++) {
-    const id = queue[i]
-    for (const target of next.get(id)!) {
-      level.set(target, Math.max(level.get(target)!, level.get(id)! + 1))
-      const count = incoming.get(target)! - 1
-      incoming.set(target, count)
-      if (!count) queue.push(target)
+  const cols = Array.from(
+    { length: 1 + Math.max(0, ...groups.map((g) => g.col)) },
+    (_, c) => groups.filter((g) => g.col === c)
+  )
+  const neighbors = new Map(groups.map((g) => [g.id, [] as Group[]]))
+  for (const e of deps) {
+    neighbors.get(e.source)!.push(byId.get(e.target)!)
+    neighbors.get(e.target)!.push(byId.get(e.source)!)
+  }
+  // Place each group opposite its actual collaborators. Equal scores retain authored order.
+  for (const sweep of [
+    cols.slice(1),
+    cols.slice(0, -1).reverse(),
+    cols.slice(1),
+  ]) {
+    for (const col of sweep) {
+      const score = new Map(
+        col.map((g, i) => {
+          const peers = neighbors.get(g.id)!
+          const average = peers.reduce(
+            (sum, p) =>
+              sum + (cols[p.col].indexOf(p) + 0.5) / cols[p.col].length,
+            0
+          )
+          return [
+            g.id,
+            peers.length ? average / peers.length : (i + 0.5) / col.length,
+          ]
+        })
+      )
+      col.sort((a, b) => score.get(a.id)! - score.get(b.id)!)
     }
   }
-  return level
+  if (!narrow) return cols
+  const stacked = cols.flat()
+  // In one column, interleaved dependency intervals must cross. Put related
+  // subsystems alongside each other before assigning their individual tracks.
+  if (stacked.length <= 20 && deps.length <= 100) {
+    const score = (order: Group[]) => {
+      const rows = new Map(
+        order.flatMap((group) => group.members).map((m, i) => [m.id, i])
+      )
+      const spans = data.dependencies
+        .filter((e) => owner.get(e.source) !== owner.get(e.target))
+        .map((e) => {
+          const a = rows.get(e.source)!,
+            b = rows.get(e.target)!
+          return [Math.min(a, b), Math.max(a, b)]
+        })
+      let cost = 0
+      spans.forEach(([a, b], i) => {
+        cost += b - a
+        for (let j = 0; j < i; j++) {
+          const [c, d] = spans[j]
+          if ((a < c && c < b && b < d) || (c < a && a < d && d < b))
+            cost += 4 * rows.size
+        }
+      })
+      return cost
+    }
+    let best = score(stacked)
+    for (let pass = 0; pass < stacked.length; pass++) {
+      let choice: Group[] | undefined
+      for (let i = 0; i < stacked.length; i++)
+        for (let j = i + 1; j < stacked.length; j++) {
+          const trial = stacked.slice()
+          trial[i] = stacked[j]
+          trial[j] = stacked[i]
+          const cost = score(trial)
+          if (cost < best) {
+            best = cost
+            choice = trial
+          }
+        }
+      if (!choice) break
+      stacked.splice(0, stacked.length, ...choice)
+    }
+  }
+  for (const g of stacked) g.col = 0
+  return [stacked]
 }
 
-function intersects(a: Point, b: Point, rect: Rect) {
+function segments(points: Point[]) {
+  return points.slice(1).map((b, i) => ({ a: points[i], b }))
+}
+function bendPoints(points: Point[]) {
+  const out: Point[] = []
+  for (const p of points) {
+    const b = out.at(-1),
+      a = out.at(-2)
+    if (b && b.x === p.x && b.y === p.y) continue
+    if (
+      a &&
+      b &&
+      ((a.x === b.x && b.x === p.x) || (a.y === b.y && b.y === p.y))
+    )
+      out.pop()
+    out.push(p)
+  }
+  return out
+}
+
+function intersects(a: Point, b: Point, r: Rect) {
   if (a.x === b.x)
     return (
-      a.x > rect.x &&
-      a.x < rect.x + rect.width &&
-      Math.max(a.y, b.y) > rect.y &&
-      Math.min(a.y, b.y) < rect.y + rect.height
+      a.x > r.x &&
+      a.x < r.x + r.width &&
+      Math.max(a.y, b.y) > r.y &&
+      Math.min(a.y, b.y) < r.y + r.height
     )
   return (
-    a.y > rect.y &&
-    a.y < rect.y + rect.height &&
-    Math.max(a.x, b.x) > rect.x &&
-    Math.min(a.x, b.x) < rect.x + rect.width
+    a.y > r.y &&
+    a.y < r.y + r.height &&
+    Math.max(a.x, b.x) > r.x &&
+    Math.min(a.x, b.x) < r.x + r.width
   )
 }
+function conflicts(one: Point[], two: Point[]) {
+  let score = 0
+  for (const { a, b } of segments(one))
+    for (const { a: c, b: d } of segments(two)) {
+      const h = a.y === b.y,
+        k = c.y === d.y
+      if (h === k) {
+        if (h ? a.y !== c.y : a.x !== c.x) continue
+        const lo = h
+          ? Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x))
+          : Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y))
+        const hi = h
+          ? Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x))
+          : Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y))
+        if (hi > lo) score += 100 + hi - lo
+      } else {
+        const [l, r, t, u] = h ? [a, b, c, d] : [c, d, a, b]
+        if (
+          t.x >= Math.min(l.x, r.x) &&
+          t.x <= Math.max(l.x, r.x) &&
+          l.y >= Math.min(t.y, u.y) &&
+          l.y <= Math.max(t.y, u.y)
+        )
+          score++
+      }
+    }
+  return score
+}
 
-/** Each incoming dependency gets a distinct horizontal approach and its own label.
- * Only the run between column gutters needs a clear lane; every vertical turn lies
- * outside the module cards and their labels. */
 export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
-  const rank = levels(data)
+  const cols = orderedColumns(data, narrow)
+  const groups = cols.flat(),
+    owner = new Map(
+      groups.flatMap((g) => g.members.map((m) => [m.id, g] as const))
+    )
+  const logicalY = new Map<string, number>()
+  for (const col of cols) {
+    let y = 0
+    for (const g of col) {
+      for (const m of g.members) logicalY.set(m.id, y++)
+      y++
+    }
+  }
+  const ports = new Map(data.modules.map((m) => [m.id, [] as PortSlot[]]))
   const incoming = new Map(
     data.modules.map((m) => [m.id, [] as ModuleDependency[]])
   )
   const outgoing = new Map(
     data.modules.map((m) => [m.id, [] as ModuleDependency[]])
   )
-  for (const edge of data.dependencies) {
-    incoming.get(edge.target)!.push(edge)
-    outgoing.get(edge.source)!.push(edge)
+  const after = new Map<string, Wire[]>()
+  const visits = new Map<string, Visit[]>()
+  const seam = (c: number) => `seam-${c}`
+  const wires: Wire[] = data.dependencies.map((dependency, i) => {
+    const { source, target } = dependency,
+      a = owner.get(source)!,
+      b = owner.get(target)!
+    const delta = logicalY.get(target)! - logicalY.get(source)!
+    const local = a === b && Math.abs(delta) === 1
+    const internal = a === b && !local
+    // Neighbors in one column share one outer lane; neither arrow circles the diagram.
+    const sourceSide = local
+      ? delta > 0
+        ? "bottom"
+        : "top"
+      : internal || a.col < b.col
+        ? "right"
+        : "left"
+    const targetSide = local
+      ? delta > 0
+        ? "top"
+        : "bottom"
+      : internal || a.col > b.col
+        ? "right"
+        : "left"
+    const sourceSeam = internal
+      ? `group-${a.id}`
+      : seam(a.col + Number(sourceSide === "right"))
+    const targetSeam = internal
+      ? sourceSeam
+      : seam(b.col + Number(targetSide === "right"))
+    const width = Math.min(
+      EDGE_LABEL_LIMIT,
+      singleLineWidth(dependency.label, "body-s") + 14
+    )
+    const wire: Wire = {
+      id: `d${i}`,
+      dependency,
+      width,
+      local,
+      source: null!,
+      target: null!,
+    }
+    const slot = (
+      mod: string,
+      type: "source" | "target",
+      side: ModulePort["side"],
+      channel: string
+    ): PortSlot => ({
+      id: `${type === "source" ? "out" : "in"}-${i}`,
+      type,
+      module: mod,
+      side,
+      seam: channel,
+      offset: 0,
+      edge: wire,
+    })
+    wire.source = slot(source, "source", sourceSide, sourceSeam)
+    wire.target = slot(target, "target", targetSide, targetSeam)
+    ports.get(source)!.push(wire.source)
+    ports.get(target)!.push(wire.target)
+    outgoing.get(source)!.push(dependency)
+    incoming.get(target)!.push(dependency)
+    if (local) {
+      const above = delta > 0 ? source : target
+      after.set(above, [...(after.get(above) ?? []), wire])
+    } else {
+      if (internal) a.skip.push(wire)
+      for (const key of new Set([sourceSeam, targetSeam]))
+        visits.set(key, [...(visits.get(key) ?? []), { wire, rail: 0 }])
+    }
+    return wire
+  })
+  const cardWidth = narrow ? 182 : 226
+  const cards = new Map<string, Rect>(),
+    frames: GroupBox[] = []
+  const obstacles: Rect[] = []
+  const lanes = new Set<number>()
+  const sideLabels = cols.map(() => ({ left: 0, right: 0 }))
+  for (const g of groups)
+    for (const m of g.members) {
+      for (const slot of ports.get(m.id)!)
+        if (
+          slot.type === "target" &&
+          !slot.edge.local &&
+          slot.seam.startsWith("seam-")
+        ) {
+          const side = slot.side as "left" | "right"
+          sideLabels[g.col][side] = Math.max(
+            sideLabels[g.col][side],
+            slot.edge.width + DOCK_GAP + 8
+          )
+        }
+    }
+  const innerWidth = (g: Group) =>
+    g.skip.length
+      ? Math.max(...g.skip.map((w) => w.width)) +
+        DOCK_GAP +
+        TRACK_GAP * (g.skip.length + 1)
+      : 0
+  let right = 0,
+    bottom = 0
+  const tracks = (key: string, start: number) => {
+    const items = visits.get(key) ?? []
+    // Fan tracks are spaced at native reading scale, even in a high-degree diagram.
+    const pitch = narrow ? 9 : TRACK_GAP
+    items.forEach((v, i) => {
+      v.rail = start + i * pitch
+    })
+    return items.length ? (items.length - 1) * pitch : 0
   }
-  const groups = data.subsystems
-    .map((g) => ({
-      ...g,
-      rank: rank.get(g.id)!,
-      members: data.modules.filter((m) => m.subsystem === g.id),
-    }))
-    .sort((a, b) => a.rank - b.rank)
-  // Adjacent children connect directly through the gap inside their own frame.
-  const local = new Map<ModuleDependency, "up" | "down">()
-  const localAfter = new Map<string, ModuleDependency[]>()
-  for (const group of groups) {
-    const index = new Map(group.members.map((m, i) => [m.id, i]))
-    for (const member of group.members) {
-      const from = index.get(member.id)!
-      for (const edge of outgoing.get(member.id)!) {
-        const to = index.get(edge.target)
-        if (to === undefined || Math.abs(to - from) !== 1) continue
-        local.set(edge, from < to ? "down" : "up")
-        const above = group.members[Math.min(from, to)].id
-        localAfter.set(above, [...(localAfter.get(above) ?? []), edge])
+  const physicalOrder = (slot: PortSlot) => {
+    const peer = slot.type === "source" ? slot.edge.target : slot.edge.source
+    const peerRow = logicalY.get(peer.module)!
+    if (owner.get(slot.module)!.col !== owner.get(peer.module)!.col)
+      return peerRow
+    // On a common side of stacked modules, nest nearby links inside distant links.
+    const row = logicalY.get(slot.module)!
+    return (
+      (peerRow < row ? -data.modules.length * 2 : data.modules.length * 2) -
+      peerRow
+    )
+  }
+  for (const [c, col] of cols.entries()) {
+    right += PAD + tracks(seam(c), right + PAD) + PAD
+    const x = right + sideLabels[c].left
+    let y = 0,
+      colRight = x
+    for (const g of col) {
+      const width = cardWidth + 2 * PAD + innerWidth(g)
+      g.head = Math.max(44, wrappedHeight(g.name, width - 48, "body-m") + 24)
+      const start = y
+      obstacles.push({ x, y, width, height: g.head })
+      lanes.add(y - 16)
+      y += g.head
+      for (const m of g.members) {
+        const slots = ports.get(m.id)!
+        let height = compactCardHeight(m.name, cardWidth)
+        for (const side of ["left", "right"]) {
+          const row = slots
+            .filter((p) => p.side === side)
+            .sort((a, b) => physicalOrder(a) - physicalOrder(b))
+          const pitch = row.some((p) => p.type === "target") ? 27 : 16
+          height = Math.max(height, 24 + (row.length - 1) * pitch)
+          row.forEach((p, i) => {
+            p.offset = (i - (row.length - 1) / 2) * pitch
+          })
+        }
+        const card = { x: x + PAD, y, width: cardWidth, height }
+        cards.set(m.id, card)
+        obstacles.push(card)
+        lanes.add(y - 8)
+        for (const p of slots) {
+          if (!p.edge.local) p.offset += height / 2
+          else
+            p.offset =
+              p.edge.source.side === "bottom"
+                ? VERTICAL_PORT_INSET
+                : cardWidth - VERTICAL_PORT_INSET
+        }
+        y += height
+        const gap = after.get(m.id)
+        y += gap ? gap.length * 31 + 12 : PAD
+      }
+      frames.push({
+        id: g.id,
+        name: g.name,
+        x,
+        y: start,
+        width,
+        height: y - start,
+        headerHeight: g.head,
+      })
+      if (g.skip.length)
+        tracks(
+          `group-${g.id}`,
+          x +
+            PAD +
+            cardWidth +
+            DOCK_GAP +
+            Math.max(...g.skip.map((w) => w.width)) +
+            TRACK_GAP
+        )
+      colRight = Math.max(colRight, x + width)
+      bottom = Math.max(bottom, y)
+      lanes.add(y + 14)
+      y += 48
+    }
+    right = colRight + sideLabels[c].right
+  }
+  right += PAD + tracks(seam(cols.length), right + PAD) + PAD
+
+  const at = (slot: PortSlot): Point => {
+    const card = cards.get(slot.module)!
+    if (slot.side === "top" || slot.side === "bottom")
+      return {
+        x: card.x + slot.offset,
+        y: card.y + (slot.side === "bottom" ? card.height : 0),
+      }
+    return {
+      x: card.x + (slot.side === "right" ? card.width : 0),
+      y: card.y + slot.offset,
+    }
+  }
+  // Avoid collinear runs from opposite sides of a gutter. A true matching pair may
+  // align exactly. Distinct dependencies entering at similar heights stay distinguishable.
+  for (const items of visits.values()) {
+    const occupied: { y: number; wire: Wire }[] = []
+    for (const v of items)
+      for (const p of [v.wire.source, v.wire.target]) {
+        if (visits.get(p.seam) !== items) continue
+        const card = cards.get(p.module)!,
+          y = card.y + p.offset
+        const neighbors = ports
+          .get(p.module)!
+          .filter((other) => other !== p && other.side === p.side)
+        const fits = (n: number) =>
+          n >= card.y + 6 &&
+          n <= card.y + card.height - 6 &&
+          neighbors.every((other) => {
+            const otherY = card.y + other.offset
+            const lowerPort = n < otherY ? other : p
+            return (
+              Math.abs(n - otherY) >=
+              (lowerPort.type === "target" ? LABEL_H + 3 : 12)
+            )
+          })
+        const candidates = [0, 6, -6, 4, -4, 2, -2, 1, -1, 3, -3, 5, -5]
+          .map((d) => y + d)
+          .filter(fits)
+        const clear = (n: number) =>
+          Math.min(
+            100,
+            ...occupied
+              .filter((o) => o.wire !== v.wire)
+              .map((o) => Math.abs(o.y - n))
+          )
+        const match = occupied.find(
+          (o) =>
+            o.wire === v.wire &&
+            Math.abs(o.y - y) <= 4 &&
+            fits(o.y) &&
+            clear(o.y) >= 6
+        )
+        const placed =
+          match?.y ??
+          candidates.find((n) => clear(n) >= 6) ??
+          candidates.sort((a, b) => clear(b) - clear(a))[0] ??
+          y
+        p.offset = placed - card.y
+        occupied.push({ y: placed, wire: v.wire })
+      }
+  }
+  const centers = new Map<Wire, Point>(),
+    labelRects = new Map<ModuleDependency, Rect>()
+  for (const w of wires) {
+    const a = at(w.source),
+      b = at(w.target),
+      left = w.target.side === "left",
+      group = owner.get(w.target.module)!
+    let x: number, y: number
+    if (w.local) {
+      const down = w.source.side === "bottom",
+        siblings = after.get(down ? w.source.module : w.target.module)!
+      x = a.x + (down ? 1 : -1) * (8 + w.width / 2)
+      y =
+        (a.y + b.y) / 2 +
+        LABEL_H / 2 +
+        (siblings.indexOf(w) - (siblings.length - 1) / 2) * 31
+    } else {
+      const frame = frames.find((f) => f.id === group.id)!
+      const inside = w.target.seam.startsWith("group-")
+      const border = inside ? b.x : left ? frame.x : frame.x + frame.width
+      x = border + (left ? -1 : 1) * (DOCK_GAP + w.width / 2)
+      y = b.y
+    }
+    centers.set(w, { x, y })
+    const box = {
+      x: x - w.width / 2,
+      y: y - LABEL_H - 2,
+      width: w.width,
+      height: LABEL_H,
+    }
+    obstacles.push(box)
+    labelRects.set(w.dependency, box)
+  }
+  const railOf = new Map<PortSlot, number>()
+  const shared = (w: Wire, x: number) => {
+    const a = at(w.source),
+      b = at(w.target)
+    return bendPoints([a, { x, y: a.y }, { x, y: b.y }, b])
+  }
+  for (const [key, items] of visits) {
+    // Order the vertical segments like the fan they serve. Improve crossings by
+    // exchanging tracks; already ordered two-bend links can never grow extra turns.
+    const rails = items.map((v) => v.rail)
+    items.sort((l, r) => {
+      const a = at(l.wire.source),
+        b = at(l.wire.target),
+        c = at(r.wire.source),
+        d = at(r.wire.target)
+      const dir1 = b.y >= a.y ? 1 : -1,
+        dir2 = d.y >= c.y ? 1 : -1
+      return dir1 - dir2 || dir1 * (c.y - a.y) || dir1 * (d.y - b.y)
+    })
+    items.forEach((v, i) => {
+      v.rail = rails[i]
+    })
+    if (items.length < 65) {
+      for (let pass = 0; pass < items.length; pass++) {
+        let changed = false
+        for (let i = 1; i < items.length; i++) {
+          const a = items[i - 1],
+            b = items[i]
+          if (
+            a.wire.source.seam !== a.wire.target.seam ||
+            b.wire.source.seam !== b.wire.target.seam
+          )
+            continue
+          const current = conflicts(
+            shared(a.wire, a.rail),
+            shared(b.wire, b.rail)
+          )
+          if (
+            current &&
+            conflicts(shared(a.wire, b.rail), shared(b.wire, a.rail)) < current
+          ) {
+            ;[a.rail, b.rail] = [b.rail, a.rail]
+            ;[items[i - 1], items[i]] = [b, a]
+            changed = true
+          }
+        }
+        if (!changed) break
+      }
+    }
+    for (const v of items)
+      for (const p of [v.wire.source, v.wire.target])
+        if (p.seam === key) railOf.set(p, v.rail)
+  }
+  let top = 0
+  const fixed: { wire: Wire; points: Point[] }[] = []
+  // Long edges can span many ranks. Index already occupied runs for clearance;
+  // reserve the more expensive crossing optimization for smaller diagrams.
+  const parallel = new Map<string, { wire: Wire; from: number; to: number }[]>()
+  const line = (a: Point, b: Point) => {
+    const horizontal = a.y === b.y
+    const key = horizontal ? `y${a.y}` : `x${a.x}`
+    const first = horizontal ? a.x : a.y,
+      last = horizontal ? b.x : b.y
+    return { key, from: Math.min(first, last), to: Math.max(first, last) }
+  }
+  const reserve = (wire: Wire, points: Point[]) => {
+    fixed.push({ wire, points })
+    for (const { a, b } of segments(points)) {
+      const { key, from, to } = line(a, b)
+      const intervals = parallel.get(key) ?? []
+      intervals.push({ wire, from, to })
+      parallel.set(key, intervals)
+    }
+  }
+  const dense = wires.length > 80
+  const routeCost = (w: Wire, points: Point[]) => {
+    if (!dense)
+      return fixed.reduce(
+        (sum, p) => sum + (p.wire === w ? 0 : conflicts(points, p.points) * 48),
+        0
+      )
+    let overlap = 0
+    for (const { a, b } of segments(points)) {
+      const { key, from, to } = line(a, b)
+      for (const other of parallel.get(key) ?? [])
+        if (other.wire !== w)
+          overlap += Math.max(
+            0,
+            Math.min(to, other.to) - Math.max(from, other.from)
+          )
+    }
+    return overlap * 10000
+  }
+  const paths = new Map<Wire, Point[]>()
+  for (const w of wires) {
+    if (w.local || w.source.seam === w.target.seam) {
+      const points = w.local
+        ? [at(w.source), at(w.target)]
+        : shared(w, railOf.get(w.source)!)
+      paths.set(w, points)
+      reserve(w, points)
+    } else {
+      // Even an unrouted wire needs a clear straight exit and entry at its assigned ports.
+      for (const slot of [w.source, w.target]) {
+        const tip = at(slot)
+        reserve(w, [tip, { x: railOf.get(slot)!, y: tip.y }])
       }
     }
   }
-  const columns = new Map<number, typeof groups>()
-  const independent = groups.every((g) => g.rank === 0)
-  const independentColumns = Math.min(3, Math.ceil(Math.sqrt(groups.length)))
-  for (const [index, group] of groups.entries()) {
-    const key = narrow
-      ? 0
-      : independent
-        ? index % independentColumns
-        : group.rank
-    if (!columns.has(key)) columns.set(key, [])
-    columns.get(key)!.push(group)
+  for (const w of wires) {
+    if (paths.has(w)) continue
+    const a = at(w.source),
+      b = at(w.target),
+      left = railOf.get(w.source)!,
+      right = railOf.get(w.target)!
+    const foreign = frames.filter(
+      (g) =>
+        g.id !== owner.get(w.source.module)!.id &&
+        g.id !== owner.get(w.target.module)!.id
+    )
+    const lanesToTry = new Set([a.y, b.y, ...lanes, top - 24, bottom + 24])
+    let best: Point[] | undefined,
+      bestCost = Infinity
+    for (const y of lanesToTry) {
+      const l = { x: left, y },
+        r = { x: right, y }
+      if ([...obstacles, ...foreign].some((box) => intersects(l, r, box)))
+        continue
+      const path = bendPoints([
+        a,
+        { x: left, y: a.y },
+        l,
+        r,
+        { x: right, y: b.y },
+        b,
+      ])
+      const cost =
+        Math.abs(a.y - y) +
+        Math.abs(b.y - y) +
+        path.length * 16 +
+        routeCost(w, path)
+      if (cost < bestCost) {
+        best = path
+        bestCost = cost
+      }
+    }
+    const points = best!
+    paths.set(w, points)
+    reserve(w, points)
+    for (const p of points) {
+      top = Math.min(top, p.y)
+      bottom = Math.max(bottom, p.y)
+    }
   }
-  const cardWidth = narrow ? 182 : 226
-  const frameWidth = cardWidth + 2 * PAD
-  const labelWidth = new Map(
-    data.dependencies.map((e) => [
-      e,
-      Math.min(EDGE_LABEL_LIMIT, singleLineWidth(e.label, "body-s") + 14),
+  const routes = wires.map((w) => ({
+    id: w.id,
+    dependency: w.dependency,
+    sourceHandle: w.source.id,
+    targetHandle: w.target.id,
+    points: paths.get(w)!,
+    labelAt: centers.get(w)!,
+  }))
+  // Only presentation data leaves the layout; the routing records reference each other.
+  const exposed = new Map(
+    [...ports].map(([id, slots]) => [
+      id,
+      slots.map(({ id, type, side, offset }): ModulePort => ({
+        id,
+        type,
+        side,
+        offset,
+      })),
     ])
   )
-  const frames: GroupBox[] = []
-  const modules = new Map<string, Rect>()
-  const docks = new Map<ModuleDependency, Dock>()
-  const obstacles: Rect[] = []
-  const exitRail = new Map<ModuleDependency, number>()
-  const entryRail = new Map<ModuleDependency, number>()
-  const lanes = new Set<number>()
-  let right = 0
-  let bottom = 0
-  for (const col of columns.values()) {
-    const incomingEdges = col.flatMap((g) =>
-      g.members.flatMap((m) => incoming.get(m.id)!.filter((e) => !local.has(e)))
-    )
-    const outgoingEdges = col.flatMap((g) =>
-      g.members.flatMap((m) => outgoing.get(m.id)!.filter((e) => !local.has(e)))
-    )
-    const labelRoom = incomingEdges.length
-      ? Math.max(...incomingEdges.map((e) => labelWidth.get(e)!)) + 24
-      : 0
-    const tracks = Math.max(incomingEdges.length, outgoingEdges.length, 1)
-    const trackGap = Math.min(narrow ? 5 : 8, (narrow ? 50 : 144) / tracks)
-    const x = right + labelRoom + incomingEdges.length * trackGap + PAD
-    incomingEdges.forEach((edge, i) =>
-      entryRail.set(edge, x - labelRoom - 10 - i * trackGap)
-    )
-    outgoingEdges.forEach((edge, i) =>
-      exitRail.set(edge, x + frameWidth + 10 + i * trackGap)
-    )
-    let y = 0
-    for (const group of col) {
-      const headerHeight = Math.max(
-        44,
-        wrappedHeight(group.name, frameWidth - 48, "body-m") + 24
-      )
-      obstacles.push({ x, y, width: frameWidth, height: headerHeight })
-      lanes.add(y - 15)
-      let top = y + headerHeight
-      for (const mod of group.members) {
-        const deps = incoming.get(mod.id)!.filter((e) => !local.has(e))
-        const height = compactCardHeight(mod.name, cardWidth)
-        const slotHeight = Math.max(
-          height,
-          (deps.length - 1) * PITCH + LABEL_H * 2 + 8
-        )
-        const mid = top + slotHeight / 2
-        const card = {
-          x: x + PAD,
-          y: mid - height / 2,
-          width: cardWidth,
-          height,
-        }
-        modules.set(mod.id, card)
-        obstacles.push(card)
-        lanes.add(top - 8)
-        deps.forEach((edge, i) => {
-          const width = labelWidth.get(edge)!
-          const dock = {
-            x: x - INSET - width / 2,
-            y: mid + (i - (deps.length - 1) / 2) * PITCH,
-            width,
-          }
-          docks.set(edge, dock)
-          obstacles.push({
-            x: dock.x - width / 2 - 2,
-            y: dock.y - LABEL_H - 3,
-            width: width + 4,
-            height: LABEL_H + 2,
-          })
-        })
-        top += slotHeight
-        const next = localAfter.get(mod.id) ?? []
-        if (next.length) {
-          const gap = next.length * PITCH + 10
-          next.forEach((edge, i) => {
-            const width = labelWidth.get(edge)!
-            const down = local.get(edge) === "down"
-            const portX = down
-              ? card.x + VERTICAL_PORT_INSET
-              : card.x + card.width - VERTICAL_PORT_INSET
-            const dock = {
-              x: portX + (down ? 1 : -1) * (8 + width / 2),
-              y:
-                top +
-                gap / 2 +
-                (i - (next.length - 1) / 2) * PITCH +
-                LABEL_H / 2,
-              width,
-            }
-            docks.set(edge, dock)
-            obstacles.push({
-              x: dock.x - width / 2 - 2,
-              y: dock.y - LABEL_H - 3,
-              width: width + 4,
-              height: LABEL_H + 2,
-            })
-          })
-          top += gap
-        } else top += PAD
-      }
-      const height = top - y
-      frames.push({
-        id: group.id,
-        name: group.name,
-        x,
-        y,
-        width: frameWidth,
-        height,
-        headerHeight,
-      })
-      lanes.add(top + 14)
-      y = top + 48
-      bottom = Math.max(bottom, top)
-    }
-    right = x + frameWidth + 20 + outgoingEdges.length * trackGap
-  }
-  const horizontal = new Map<
-    number,
-    { from: number; to: number; source: string; target: string }[]
-  >()
-  const owner = new Map(data.modules.map((m) => [m.id, m.subsystem]))
-  const labelRects = new Map<ModuleDependency, Rect>()
-  for (const [edge, dock] of docks)
-    labelRects.set(edge, {
-      x: dock.x - dock.width / 2,
-      y: dock.y - LABEL_H - 2,
-      width: dock.width,
-      height: LABEL_H,
-    })
-  let minY = 0,
-    maxY = bottom
-  const routes = data.dependencies.map((dependency, index) => {
-    const a = modules.get(dependency.source)!,
-      b = modules.get(dependency.target)!
-    const direction = local.get(dependency)
-    if (direction) {
-      const down = direction === "down"
-      const x = down
-        ? a.x + VERTICAL_PORT_INSET
-        : a.x + a.width - VERTICAL_PORT_INSET
-      const sourceHandle = down ? "out-bottom" : "out-top"
-      const targetHandle = down ? "in-top" : "in-bottom"
-      const points = [
-        { x, y: down ? a.y + a.height + PORT : a.y - PORT },
-        { x, y: down ? b.y - PORT : b.y + b.height + PORT },
-      ]
-      const dock = docks.get(dependency)!
-      return {
-        id: `d${index}`,
-        dependency,
-        points,
-        sourceHandle,
-        targetHandle,
-        labelAt: { x: dock.x, y: dock.y },
-      }
-    }
-    const from = { x: a.x + a.width + PORT, y: a.y + a.height / 2 }
-    const to = { x: b.x - PORT, y: b.y + b.height / 2 }
-    const out = exitRail.get(dependency)!
-    const enter = entryRail.get(dependency)!
-    const turn = b.x - PAD + 4
-    const label = docks.get(dependency)!
-    // An adjacent consumer and provider share a clear gap. Other edges use a lane
-    // between module rows, above a subsystem or below one.
-    const low = Math.min(out, enter),
-      high = Math.max(out, enter)
-    const cost = (y: number) =>
-      Math.abs(from.y - y) +
-      Math.abs(label.y - y) +
-      (y === from.y ? 0 : 12) +
-      (y === label.y ? 0 : 12) +
-      (horizontal.get(y) ?? []).filter(
-        (h) =>
-          h.from < high &&
-          h.to > low &&
-          h.source !== dependency.source &&
-          h.target !== dependency.target
-      ).length *
-        42
-    const choices = [
-      ...new Set([from.y, label.y, ...lanes, minY - 24, maxY + 24]),
-    ].sort((a, b) => cost(a) - cost(b))
-    const protectedFrames = frames.filter(
-      (f) =>
-        f.id !== owner.get(dependency.source) &&
-        f.id !== owner.get(dependency.target)
-    )
-    const y = choices.find((y) => {
-      const left = { x: out, y },
-        right = { x: enter, y }
-      return (
-        !protectedFrames.some((box) => intersects(left, right, box)) &&
-        !obstacles.some((box) => intersects(left, right, box))
-      )
-    })!
-    const run = horizontal.get(y) ?? []
-    run.push({
-      from: low,
-      to: high,
-      source: dependency.source,
-      target: dependency.target,
-    })
-    horizontal.set(y, run)
-    minY = Math.min(minY, y)
-    maxY = Math.max(maxY, y)
-    const points = [
-      from,
-      { x: out, y: from.y },
-      { x: out, y },
-      { x: enter, y },
-      { x: enter, y: label.y },
-      { x: turn, y: label.y },
-      { x: turn, y: to.y },
-      to,
-    ].filter(
-      (p, i, list) => !i || p.x !== list[i - 1].x || p.y !== list[i - 1].y
-    )
-    return {
-      id: `d${index}`,
-      dependency,
-      points,
-      sourceHandle: "out",
-      targetHandle: "in",
-      labelAt: { x: label.x, y: label.y },
-    }
-  })
   return {
     frames,
-    modules,
+    modules: cards,
     routes,
+    ports: exposed,
     incoming,
     outgoing,
     labelRects,
-    top: minY,
-    bottom: maxY,
+    top,
+    bottom,
     width: right,
   }
 }

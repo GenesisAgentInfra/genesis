@@ -23,7 +23,8 @@ import { motionDuration } from "@/components/graphical/lib/theme-motion"
 import { MapGroupSurface } from "@/components/map-group"
 import { STRINGS } from "@/i18n"
 import type { Model } from "@/model"
-import type { CodeArchitecture } from "@/types"
+import type { CodeArchitecture, ModuleDependency } from "@/types"
+import { crossingMasks } from "./crossings"
 import { ModuleDetails } from "./details"
 import { architectureDrawing } from "./drawing"
 import { DependencyMarkers, EDGES, NODES, Pick } from "./nodes"
@@ -86,6 +87,13 @@ function Diagram({
 }) {
   const t = STRINGS[model.lang]
   const [selected, setSelected] = React.useState("")
+  const [hoveredEdge, setHoveredEdge] = React.useState<ModuleDependency | null>(
+    null
+  )
+  const [focusedEdge, setFocusedEdge] = React.useState<ModuleDependency | null>(
+    null
+  )
+  const canHover = useMedia("(any-hover: hover)")
   const lastCard = React.useRef<HTMLElement | null>(null)
   const surface = React.useRef<HTMLDivElement>(null)
   const flow = useReactFlow()
@@ -103,6 +111,25 @@ function Diagram({
     () => architectureDrawing(architecture, narrow),
     [architecture, narrow]
   )
+  const edges = React.useMemo(() => {
+    const masks = architecture.system ? crossingMasks(drawing.edges) : null
+    return drawing.edges.map((edge) => ({
+      ...edge,
+      data: { ...edge.data, crossingMask: masks?.get(edge.id) },
+      ariaRole: "img" as const,
+      domAttributes: {
+        // React Flow disables pointer events on read-only edges by default.
+        style: { pointerEvents: "visibleStroke" as const },
+        "data-source-module": edge.data.dependency.source,
+        "data-target-module": edge.data.dependency.target,
+        onFocus: () => {
+          setHoveredEdge(null)
+          setFocusedEdge(edge.data.dependency)
+        },
+        onBlur: () => setFocusedEdge(null),
+      },
+    }))
+  }, [architecture.system, drawing])
   const title = architecture.system?.name ?? t.moduleDependencies
   const titleX = drawing.groups[0]?.x ?? 6
   const titleWidth = Math.min(
@@ -223,16 +250,28 @@ function Diagram({
               }
         }
       >
-        <Pick.Provider value={{ selected, select }}>
+        <Pick.Provider
+          value={{
+            selected,
+            select,
+            traced: selected ? null : (hoveredEdge ?? focusedEdge),
+          }}
+        >
           <ReactFlow
             nodes={nodes}
-            edges={drawing.edges}
+            edges={edges}
             nodeTypes={TYPES}
             edgeTypes={EDGES}
             nodesDraggable={false}
             nodesConnectable={false}
             nodesFocusable={false}
-            edgesFocusable={false}
+            edgesFocusable={!module}
+            onEdgeMouseEnter={
+              canHover
+                ? (_, edge) => setHoveredEdge(edge.data.dependency)
+                : undefined
+            }
+            onEdgeMouseLeave={() => setHoveredEdge(null)}
             elementsSelectable={false}
             panOnScroll
             zoomOnScroll={false}

@@ -88,6 +88,7 @@ for (const narrow of [false, true])
       modules: nodes,
       routes,
       labelRects,
+      ports,
     } = subsystemLayout(architecture, narrow)
     const cards = [...nodes.values()],
       labels = [...labelRects.values()]
@@ -128,14 +129,26 @@ for (const narrow of [false, true])
     const inward = routes.find(
       (e) => e.dependency.source === "api" && e.dependency.target === "handler"
     )
-    assert.equal(inward.sourceHandle, "out-bottom")
-    assert.equal(inward.targetHandle, "in-top")
+    assert.equal(
+      ports.get("api").find((p) => p.id === inward.sourceHandle).side,
+      "bottom"
+    )
+    assert.equal(
+      ports.get("handler").find((p) => p.id === inward.targetHandle).side,
+      "top"
+    )
     assert.equal(inward.points.length, 2)
     const upward = routes.find(
       (e) => e.dependency.source === "handler" && e.dependency.target === "api"
     )
-    assert.equal(upward.sourceHandle, "out-top")
-    assert.equal(upward.targetHandle, "in-bottom")
+    assert.equal(
+      ports.get("handler").find((p) => p.id === upward.sourceHandle).side,
+      "top"
+    )
+    assert.equal(
+      ports.get("api").find((p) => p.id === upward.targetHandle).side,
+      "bottom"
+    )
   })
 
 test("an older saved architecture preserves one ungrouped module graph", () => {
@@ -151,4 +164,22 @@ test("an older saved architecture preserves one ungrouped module graph", () => {
   assert.deepEqual(drawing.groups, [])
   assert.equal(drawing.nodes.length, modules.length)
   assert.equal(drawing.edges.length, architecture.dependencies.length)
+})
+
+test("a crossing leaves a gap without breaking ports or bends", async () => {
+  const { crossingMasks } = await server.ssrLoadModule(
+    "/src/architecture/crossings.ts"
+  )
+  const wire = (id, ...points) => ({
+    id,
+    data: { points: points.map(([x, y]) => ({ x, y })) },
+  })
+  const masks = crossingMasks([
+    wire("across", [0, 40], [80, 40]),
+    wire("through", [30, 0], [30, 90]),
+    wire("ends", [60, 5], [60, 40]),
+    wire("turns", [72, 10], [72, 42], [95, 42]),
+  ])
+  assert.deepEqual([...masks.keys()], ["through"])
+  assert.deepEqual(masks.get("through").gaps, [{ x: 30, y: 40 }])
 })
