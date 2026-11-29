@@ -118,7 +118,11 @@ function clamp(value: number, min: number, max: number) {
 }
 
 /** The desktop overview sits a little above centre when its entire drawing fits. */
-function overviewInset(scene: Scene, spareX: number, spareY: number) {
+function overviewInset(
+  scene: Pick<Scene, "screen" | "panel" | "focused">,
+  spareX: number,
+  spareY: number
+) {
   if (scene.screen.narrow || scene.focused || scene.panel || spareX < 0)
     return 0
   return Math.max(0, spareY) / 3
@@ -226,6 +230,28 @@ function frame(
   return { x, y, zoom }
 }
 
+/** Frame either project view in the same reading area, clear of its toolbar and inspector. */
+export function overviewViewport(
+  bounds: Box,
+  scene: Pick<Scene, "screen" | "panel" | "focused">,
+  reveal?: Box,
+  fitAll = false
+): Viewport {
+  const area = readingArea(scene.screen, scene.panel)
+  if (fitAll) return frame(bounds, area, { min: 0.05 })
+  const view = frame(bounds, area, {
+    min: scene.screen.narrow ? WALK_ZOOM : READ_FLOOR,
+    fromTop: true,
+    reveal,
+  })
+  view.y += overviewInset(
+    scene,
+    area.width - bounds.width * view.zoom,
+    area.height - bounds.height * view.zoom
+  )
+  return view
+}
+
 /** The viewport that shows `shot`; nothing when what it names is not on the map. */
 export function viewOf(shot: Shot, scene: Scene): Viewport | undefined {
   const { atlas, screen } = scene
@@ -241,17 +267,11 @@ export function viewOf(shot: Shot, scene: Scene): Viewport | undefined {
     case "place": {
       const bounds = find(scene.focused) ?? around(atlas.nodes.map(boxOf))
       if (!bounds) return undefined
-      const view = frame(bounds, area, {
-        min: floor,
-        fromTop: true,
-        reveal: scene.panel ? find(scene.subject) : undefined,
-      })
-      view.y += overviewInset(
+      return overviewViewport(
+        bounds,
         scene,
-        area.width - bounds.width * view.zoom,
-        area.height - bounds.height * view.zoom
+        scene.panel ? find(scene.subject) : undefined
       )
-      return view
     }
     case "flow": {
       const parent = atlas.nodes.find((node) => node.id === scene.focused)

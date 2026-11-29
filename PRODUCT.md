@@ -86,8 +86,10 @@ flow, with a test-coverage verdict for each change and the risks the agent raise
 - Fixed interface text follows the language of the content automatically. It exists in
   Chinese and English.
 - When the export has architecture, a reader can switch from business flows to the
-  module diagram or enter it directly at `#architecture`. A module names its
-  responsibility. Its details show the interface, implementation and source references.
+  module diagram or enter it directly at `#architecture`. Both views use the same
+  compact cards, connector routing, canvas controls and floating details panel. A module
+  card shows its name. Its details explain its responsibility, the interface for
+  callers and the implementation, with links to the supporting source.
   Directed dependencies explain what the caller uses the other module for. Maps from
   sessions without submitted architecture still open on their existing views.
 - Export and sharing are handled by the CLI. The business flow canvas has zoom,

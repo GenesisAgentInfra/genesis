@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { useCanvas } from "./context"
-import { DRAW_MS, HEAD_EARLY, HEAD_MS } from "./emphasis"
+import { DRAW_MS, HEAD_EARLY, HEAD_MS, type LineLook } from "./emphasis"
 import {
   EDGE_LABEL_LIMIT,
   isLongEdgeLabel,
@@ -26,15 +26,31 @@ const LOOP_R = 14
  * carry the ripple across the visible downstream branches. A walk uses a travelling dot.
  * Loops retain their dashed stroke and unrelated edges step back.
  */
-export function FlowEdge({
-  id,
+export function FlowEdge(props: EdgeProps<FlowEdgeType>) {
+  const canvas = useCanvas()
+  const look = canvas.line(props.id, {
+    back: Boolean(props.data?.back),
+    uncertain: Boolean(props.data?.uncertain),
+    skipped: Boolean(props.data?.skipped),
+  })
+  return <DiagramLine {...props} look={look} />
+}
+
+export function DiagramLine({
   sourceX,
   sourceY,
   targetX,
   targetY,
   data,
-}: EdgeProps<FlowEdgeType>) {
-  const canvas = useCanvas()
+  look,
+  markerPrefix = "",
+}: Pick<
+  EdgeProps<FlowEdgeType>,
+  "sourceX" | "sourceY" | "targetX" | "targetY" | "data"
+> & {
+  look: LineLook
+  markerPrefix?: string
+}) {
   const back = Boolean(data?.back)
   // The layout says where the line runs; a line it gave no corners goes straight from
   // port to port.
@@ -49,11 +65,6 @@ export function FlowEdge({
   const longLabel = Boolean(label && isLongEdgeLabel(label))
   // A line that stands for steps left out is dotted, like an ellipsis.
   const skipped = Boolean(data?.skipped)
-  const look = canvas.line(id, {
-    back,
-    uncertain: Boolean(data?.uncertain),
-    skipped,
-  })
   const { dark, impact, dashed, draws, travels, start, duration } = look
   const motionRef = React.useRef<SVGAnimateMotionElement>(null)
   const fadeRef = React.useRef<SVGAnimateElement>(null)
@@ -65,14 +76,14 @@ export function FlowEdge({
   }, [travels, start, look.key])
 
   const edge = data?.exception ? "edge-exception" : "edge"
-  const arrow = data?.exception ? "arrow-exception" : "arrow"
+  const arrow = markerPrefix + (data?.exception ? "arrow-exception" : "arrow")
   const stroke =
     impact && !data?.exception
       ? "var(--select)"
       : `var(--${edge}${dark ? "-strong" : ""})`
   const marker =
     impact && !data?.exception
-      ? "arrow-impact"
+      ? markerPrefix + "arrow-impact"
       : `${arrow}${dark ? "-strong" : ""}`
   const quietOpacity = 0.38
   const opacity = (look.quiet ? quietOpacity : 1) * (look.away ? 0.35 : 1)
@@ -180,6 +191,7 @@ export function FlowEdge({
       {label && (
         <EdgeLabelRenderer>
           <div
+            data-dependency-label={markerPrefix ? "" : undefined}
             className={cn(
               "map-edge-label nodrag nopan absolute w-max text-body-s font-medium whitespace-nowrap",
               // On the colour of the flow's card, so a line crossing behind it does not
@@ -220,5 +232,37 @@ export function FlowEdge({
         </EdgeLabelRenderer>
       )}
     </>
+  )
+}
+
+const ARROWS = [
+  ["arrow", "var(--edge)"],
+  ["arrow-strong", "var(--edge-strong)"],
+  ["arrow-impact", "var(--select)"],
+  ["arrow-exception", "var(--edge-exception)"],
+  ["arrow-exception-strong", "var(--edge-exception-strong)"],
+] as const
+
+export function DiagramMarkers({ prefix = "" }: { prefix?: string }) {
+  return (
+    <svg aria-hidden className="pointer-events-none absolute size-0">
+      <defs>
+        {ARROWS.map(([id, color]) => (
+          <marker
+            key={id}
+            id={prefix + id}
+            viewBox="0 0 10 10"
+            markerWidth="9"
+            markerHeight="9"
+            refX="9.5"
+            refY="5"
+            orient="auto"
+            markerUnits="userSpaceOnUse"
+          >
+            <path d="M1 1.2 L9.5 5 L1 8.8 Z" style={{ fill: color }} />
+          </marker>
+        ))}
+      </defs>
+    </svg>
   )
 }

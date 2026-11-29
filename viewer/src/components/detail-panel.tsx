@@ -1,29 +1,16 @@
 import * as React from "react"
-import { Check, ChevronRight, Copy, Play, X } from "lucide-react"
+import { Check, ChevronRight, Copy, Play } from "lucide-react"
 
-import githubMarkDark from "@/assets/github-mark-dark.svg"
-import githubMarkLight from "@/assets/github-mark-light.svg"
+import { InspectorBody, InspectorCard } from "@/components/inspector"
 import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  Card,
-  CardAction,
-  CardHeader,
-  CardFooter,
-  CardTitle,
-} from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { CardFooter } from "@/components/ui/card"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { Evidence } from "@/components/evidence"
 import { ReviewBadge } from "@/components/review-badge"
 import { KindTile, NumberDisc, StatusMark } from "@/canvas/step-node"
@@ -108,74 +95,31 @@ export function DetailPanel({
     ]),
   ]
   const source = sourceLinkOf(model.payload, evidenceIds)
-  const sourceLabel = source?.exact ? t.githubCode : t.githubCommitted
   // Input and output show only when the agent described them: an empty tab tells nothing.
   const contract = removed ? undefined : contractOf(step)
   return (
-    <Card className="h-full max-h-[inherit] min-h-0 gap-0 py-0">
-      <CardHeader className="shrink-0 gap-m px-xxl pt-xxl pb-l">
-        <div className="flex min-w-0 items-start gap-l">
-          {step && <KindTile kind={step.kind} small />}
-          <CardTitle className="flex min-w-0 flex-1 flex-wrap items-center gap-x-m gap-y-xs">
-            <h2 className="min-w-0 text-body-l [overflow-wrap:anywhere]">
-              {title}
-            </h2>
-            {active ? (
-              <ReviewBadge
-                risky={active.risky}
-                status={statusOf(active.change.tests)}
-                t={t}
-              />
-            ) : findings.length ? (
-              <ReviewBadge risky t={t} />
-            ) : (
-              <Badge variant="secondary">
-                {removed ? t.removed : step ? t.stepKind[step.kind] : t.offMap}
-              </Badge>
-            )}
-          </CardTitle>
-        </div>
-        <CardAction className="-mt-xxs -mr-xs flex items-center">
-          {source && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <a
-                    aria-label={sourceLabel}
-                    className={buttonVariants({
-                      variant: "ghost",
-                      size: "icon-sm",
-                    })}
-                    href={source.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  />
-                }
-              >
-                <img
-                  src={githubMarkDark}
-                  alt=""
-                  className="size-4 object-contain dark:hidden"
-                />
-                <img
-                  src={githubMarkLight}
-                  alt=""
-                  className="hidden size-4 object-contain dark:block"
-                />
-              </TooltipTrigger>
-              <TooltipContent side="bottom">{sourceLabel}</TooltipContent>
-            </Tooltip>
-          )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={onClose}
-            aria-label={t.close}
-          >
-            <X />
-          </Button>
-        </CardAction>
-      </CardHeader>
+    <InspectorCard
+      title={title}
+      icon={step && <KindTile kind={step.kind} small />}
+      badge={
+        active ? (
+          <ReviewBadge
+            risky={active.risky}
+            status={statusOf(active.change.tests)}
+            t={t}
+          />
+        ) : findings.length ? (
+          <ReviewBadge risky t={t} />
+        ) : (
+          <Badge variant="secondary">
+            {removed ? t.removed : step ? t.stepKind[step.kind] : t.offMap}
+          </Badge>
+        )
+      }
+      source={source}
+      onClose={onClose}
+      t={t}
+    >
       <Tabs defaultValue="overview" className="min-h-0 flex-auto gap-0">
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-m px-xxl">
           {contract && (
@@ -191,64 +135,62 @@ export function DetailPanel({
             </Button>
           )}
         </div>
-        <ScrollArea className="flex min-h-0 flex-auto flex-col *:data-[slot=scroll-area-viewport]:h-auto *:data-[slot=scroll-area-viewport]:min-h-0 *:data-[slot=scroll-area-viewport]:flex-auto">
-          <div className="min-w-0 p-xxl">
-            <TabsContent value="overview" className="min-w-0 space-y-xl">
-              {active && (
-                <ChangeDetail
-                  coupon={active}
-                  model={model}
-                  t={t}
-                  evidenceIds={step?.evidence_ids ?? []}
-                />
-              )}
-              <FindingDetails findings={otherFindings} />
-              {others.length > 0 && (
-                <Collapsible>
-                  <CollapsibleTrigger
-                    render={<Button variant="secondary" size="sm" />}
-                    className="group/other-changes w-full justify-between"
-                  >
-                    {t.moreChanges(others.length)}
-                    <ChevronRight
-                      aria-hidden
-                      data-icon="inline-end"
-                      className="size-3.5 transition-transform duration-(--motion-duration) group-data-panel-open/other-changes:rotate-90"
-                    />
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className={COLLAPSIBLE_MOTION}>
-                    <div className="space-y-xxl pt-xl">
-                      {others.map((coupon) => (
-                        <ChangeDetail
-                          key={`${coupon.no}-${coupon.primary}`}
-                          coupon={coupon}
-                          model={model}
-                          t={t}
-                          evidenceIds={step?.evidence_ids ?? []}
-                        />
-                      ))}
-                    </div>
-                  </CollapsibleContent>
-                </Collapsible>
-              )}
-              {!active && (
-                <>
-                  <p className="text-body-m [overflow-wrap:anywhere] text-ink-2">
-                    {removed ? t.flowGone : (step?.reason ?? t.unchangedStep)}
-                  </p>
-                  {(!source || !source.exact) && (
-                    <Evidence ids={evidenceIds} model={model} t={t} />
-                  )}
-                </>
-              )}
-            </TabsContent>
-            {contract && (
-              <TabsContent value="contract" className="min-w-0">
-                <ContractDetail contract={contract} t={t} />
-              </TabsContent>
+        <InspectorBody>
+          <TabsContent value="overview" className="min-w-0 space-y-xl">
+            {active && (
+              <ChangeDetail
+                coupon={active}
+                model={model}
+                t={t}
+                evidenceIds={step?.evidence_ids ?? []}
+              />
             )}
-          </div>
-        </ScrollArea>
+            <FindingDetails findings={otherFindings} />
+            {others.length > 0 && (
+              <Collapsible>
+                <CollapsibleTrigger
+                  render={<Button variant="secondary" size="sm" />}
+                  className="group/other-changes w-full justify-between"
+                >
+                  {t.moreChanges(others.length)}
+                  <ChevronRight
+                    aria-hidden
+                    data-icon="inline-end"
+                    className="size-3.5 transition-transform duration-(--motion-duration) group-data-panel-open/other-changes:rotate-90"
+                  />
+                </CollapsibleTrigger>
+                <CollapsibleContent className={COLLAPSIBLE_MOTION}>
+                  <div className="space-y-xxl pt-xl">
+                    {others.map((coupon) => (
+                      <ChangeDetail
+                        key={`${coupon.no}-${coupon.primary}`}
+                        coupon={coupon}
+                        model={model}
+                        t={t}
+                        evidenceIds={step?.evidence_ids ?? []}
+                      />
+                    ))}
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            )}
+            {!active && (
+              <>
+                <p className="text-body-m [overflow-wrap:anywhere] text-ink-2">
+                  {removed ? t.flowGone : (step?.reason ?? t.unchangedStep)}
+                </p>
+                {(!source || !source.exact) && (
+                  <Evidence ids={evidenceIds} model={model} t={t} />
+                )}
+              </>
+            )}
+          </TabsContent>
+          {contract && (
+            <TabsContent value="contract" className="min-w-0">
+              <ContractDetail contract={contract} t={t} />
+            </TabsContent>
+          )}
+        </InspectorBody>
       </Tabs>
       {onNext && (
         <CardFooter className="shrink-0 justify-end px-xxl py-l">
@@ -258,7 +200,7 @@ export function DetailPanel({
           </Button>
         </CardFooter>
       )}
-    </Card>
+    </InspectorCard>
   )
 }
 

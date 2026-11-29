@@ -22,7 +22,6 @@ one page built from `viewer/`. The built file,
 | --- | --- |
 | react, react-dom | MIT |
 | @xyflow/react | MIT |
-| @dagrejs/dagre, @dagrejs/graphlib | MIT |
 | @base-ui/react | MIT |
 | commit-graph | MIT (see below) |
 | clsx | MIT |
@@ -87,9 +86,6 @@ Copyright (c) 2013-present, Facebook, Inc.
 
 @xyflow/react, @xyflow/system:
 Copyright (c) 2019-2025 webkid GmbH
-
-@dagrejs/dagre, @dagrejs/graphlib:
-Copyright (c) 2012-2014 Chris Pettitt
 
 zustand:
 Copyright (c) 2019 Paul Henschel

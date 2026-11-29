@@ -1,9 +1,17 @@
 import { useLayoutEffect, useRef } from "react"
-import { X } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { ChevronRight } from "lucide-react"
+import { ModuleTile } from "@/architecture/nodes"
 import { Evidence } from "@/components/evidence"
+import {
+  FloatingPanel,
+  InspectorBody,
+  InspectorCard,
+} from "@/components/inspector"
+import { Button, buttonVariants } from "@/components/ui/button"
 import type { Strings } from "@/i18n"
+import { cn } from "@/lib/utils"
 import type { Model } from "@/model"
+import { sourceLinkOf } from "@/presentation"
 import type { CodeArchitecture, CodeModule } from "@/types"
 
 export function ModuleDetails({
@@ -11,6 +19,9 @@ export function ModuleDetails({
   module,
   model,
   t,
+  narrow,
+  leaving,
+  onExited,
   close,
   select,
 }: {
@@ -18,108 +29,127 @@ export function ModuleDetails({
   module: CodeModule
   model: Model
   t: Strings
+  narrow: boolean
+  leaving?: boolean
+  onExited?: () => void
   close: () => void
   select: (id: string) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const panel = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
-    if (panel.current) panel.current.scrollTop = 0
     heading.current?.focus({ preventScroll: true })
   }, [module.id])
   const byId = new Map(architecture.modules.map((item) => [item.id, item]))
+  const evidenceIds = module.evidence.map((ref) => ref.evidence_id)
   return (
-    <aside
+    <FloatingPanel
       data-architecture-details
-      ref={panel}
       aria-labelledby="module-details-title"
-      className="relative z-10 max-h-[49%] shrink-0 overflow-auto bg-card p-xl text-body-m text-ink shadow-lg md:max-h-none md:w-[min(360px,36vw)] md:edge-l-s md:border-line md:p-xxl"
+      narrow={narrow}
+      leaving={leaving}
+      onExited={onExited}
     >
-      <header className="flex items-start justify-between gap-m">
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          id="module-details-title"
-          className="font-display text-body-xl font-medium wrap-anywhere outline-none"
-        >
-          {module.name}
-        </h2>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t.close}
-          onClick={close}
-        >
-          <X />
-        </Button>
-      </header>
-      <p className="mt-s text-ink-2">{module.responsibility}</p>
-      {[
-        [t.moduleInterface, module.interface],
-        [t.moduleImplementation, module.implementation],
-      ].map(([label, value]) => (
-        <section className="mt-xl" key={label}>
-          <h3 className="mb-xs font-medium">{label}</h3>
-          <p className="wrap-anywhere whitespace-pre-line text-ink-2">
-            {value}
-          </p>
-        </section>
-      ))}
-      {(["source", "target"] as const).map((side) => {
-        const relations = architecture.dependencies.filter(
-          (edge) => edge[side] === module.id
-        )
-        if (!relations.length) return null
-        return (
-          <section key={side} className="mt-xl">
-            <h3 className="mb-s font-medium">
-              {side === "source" ? t.dependsOn : t.usedBy}
-            </h3>
-            <ul className="flex flex-col gap-l">
-              {relations.map((edge) => {
-                const other = byId.get(
-                  side === "source" ? edge.target : edge.source
-                )
-                if (!other) return null
-                return (
-                  <li key={other.id} className="edge-l-s border-line pl-m">
-                    <button
-                      type="button"
-                      className="cursor-pointer text-left font-medium wrap-anywhere underline underline-offset-4"
-                      onClick={() => select(other.id)}
-                    >
-                      {other.name}
-                    </button>
-                    <p className="my-xs wrap-anywhere text-ink-2">
-                      {edge.label}
-                    </p>
-                    <details className="text-body-s text-ink-2">
-                      <summary className="cursor-pointer">
-                        {t.moduleSources}
-                      </summary>
-                      <div className="pt-s">
-                        <Evidence
-                          model={model}
-                          t={t}
-                          ids={edge.evidence.map((ref) => ref.evidence_id)}
-                        />
-                      </div>
-                    </details>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )
-      })}
-      <section className="mt-xl">
-        <h3 className="mb-s font-medium">{t.moduleSources}</h3>
-        <Evidence
-          model={model}
-          t={t}
-          ids={module.evidence.map((ref) => ref.evidence_id)}
-        />
-      </section>
-    </aside>
+      <InspectorCard
+        title={module.name}
+        titleId="module-details-title"
+        headingRef={heading}
+        icon={<ModuleTile small />}
+        source={sourceLinkOf(model.payload, evidenceIds)}
+        onClose={close}
+        t={t}
+      >
+        <InspectorBody>
+          <div className="min-w-0 space-y-xl">
+            <p className="text-body-m [overflow-wrap:anywhere] text-ink-2">
+              {module.responsibility}
+            </p>
+            {[
+              [t.moduleInterface, module.interface],
+              [t.moduleImplementation, module.implementation],
+            ].map(([label, value]) => (
+              <section className="min-w-0 space-y-s" key={label}>
+                <h3 className="text-body-m font-medium">{label}</h3>
+                <p className="text-body-m [overflow-wrap:anywhere] whitespace-pre-line text-ink-2">
+                  {value}
+                </p>
+              </section>
+            ))}
+            {(["source", "target"] as const).map((side) => {
+              const relations = architecture.dependencies.filter(
+                (edge) => edge[side] === module.id
+              )
+              if (!relations.length) return null
+              return (
+                <section key={side} className="min-w-0 space-y-s">
+                  <h3 className="text-body-m font-medium">
+                    {side === "source" ? t.dependsOn : t.usedBy}
+                  </h3>
+                  <ul className="space-y-m">
+                    {relations.map((edge) => {
+                      const other = byId.get(
+                        side === "source" ? edge.target : edge.source
+                      )
+                      if (!other) return null
+                      return (
+                        <li
+                          key={other.id}
+                          className="space-y-s corner-m bg-field p-l"
+                        >
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto max-w-full justify-start px-0 text-left whitespace-normal"
+                            onClick={() => select(other.id)}
+                          >
+                            <span className="min-w-0 [overflow-wrap:anywhere]">
+                              {other.name}
+                            </span>
+                            <ChevronRight aria-hidden data-icon="inline-end" />
+                          </Button>
+                          <p className="text-body-m [overflow-wrap:anywhere] text-ink-2">
+                            {edge.label}
+                          </p>
+                          <details className="group/evidence">
+                            <summary
+                              className={cn(
+                                buttonVariants({
+                                  variant: "outline",
+                                  size: "sm",
+                                }),
+                                "w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden"
+                              )}
+                            >
+                              {t.moduleSources}
+                              <ChevronRight
+                                aria-hidden
+                                data-icon="inline-end"
+                                className="size-3.5 transition-transform duration-(--motion-duration) group-open/evidence:rotate-90"
+                              />
+                            </summary>
+                            <div className="pt-l">
+                              <Evidence
+                                model={model}
+                                t={t}
+                                ids={edge.evidence.map(
+                                  (ref) => ref.evidence_id
+                                )}
+                              />
+                            </div>
+                          </details>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              )
+            })}
+            <section className="min-w-0 space-y-s">
+              <h3 className="text-body-m font-medium">{t.moduleSources}</h3>
+              <Evidence model={model} t={t} ids={evidenceIds} />
+            </section>
+          </div>
+        </InspectorBody>
+      </InspectorCard>
+    </FloatingPanel>
   )
 }

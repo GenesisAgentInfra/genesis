@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils"
 import { statusOf, type TestStatus } from "@/model"
 import type { StepKind } from "@/types"
 import { coverageKind, shortSummary } from "@/presentation"
+import { CompactNodeTitle, NodeCard } from "./node-card"
 import { useCanvas } from "./context"
 import { riskCount, type StepNode as StepNodeType } from "./graph"
 
@@ -86,14 +87,16 @@ export function KindTile({
   className,
   small,
   stage,
+  icon,
 }: {
   kind: StepKind
+  icon?: typeof Play
   className?: string
   small?: boolean
   /** A stage of several steps, not one step of this kind. */
   stage?: boolean
 }) {
-  const Icon = stage ? Layers : TILE[kind]
+  const Icon = icon ?? (stage ? Layers : TILE[kind])
   return (
     <span
       // Plain work and stages keep the grey tile; every other kind has its own colour.
@@ -185,10 +188,6 @@ export function StepNode({ id, data }: NodeProps<StepNodeType>) {
     ? DID[ghost ? "removed" : isNew ? "added" : "modified"]
     : undefined
   const card = cn(
-    "relative gap-0 overflow-visible border border-line ring-0",
-    "transition-[box-shadow,border-color,background-color] [transition-delay:var(--lit-delay)] duration-(--motion-duration) ease-(--motion-easing)",
-    !quiet && "hover:shadow-[var(--shadow-node)]",
-    "shadow-none",
     tone && "border-tone/25",
     reached && "border-select/55",
     visited && !isCurrent && (tone ? "border-tone" : "border-edge-strong/35"),
@@ -331,17 +330,15 @@ export function StepNode({ id, data }: NodeProps<StepNodeType>) {
   if (compact) {
     return (
       <div className="map-step" style={style}>
-        <Card
-          size="sm"
+        <NodeCard
+          compact
+          quiet={quiet}
           data-step-card=""
           data-changed={changed ? "" : undefined}
           data-highlight={
             isCurrent ? "current" : reached ? "impact" : undefined
           }
-          className={cn(
-            card,
-            "h-full flex-row items-center gap-m corner-m px-l py-s"
-          )}
+          className={card}
         >
           {ring}
           {tag}
@@ -364,25 +361,22 @@ export function StepNode({ id, data }: NodeProps<StepNodeType>) {
               isConnectable={false}
             />
           )}
-          <div className="flex min-w-0 items-center gap-m">
-            <KindTile
-              kind={step.kind}
-              small
-              stage={Boolean(stage)}
-              className={cn("size-6", quiet && "grayscale")}
-            />
-            <span
-              title={step.name}
-              className={cn(
-                "min-w-0 text-body-m font-medium [overflow-wrap:anywhere] text-ink",
-                skeleton && "font-data text-body-m font-regular",
-                removedFlow &&
-                  "text-ink-2 line-through decoration-ink decoration-[1.5px]"
-              )}
-            >
-              {step.name}
-            </span>
-          </div>
+          <CompactNodeTitle
+            icon={
+              <KindTile
+                kind={step.kind}
+                small
+                stage={Boolean(stage)}
+                className={cn("size-6", quiet && "grayscale")}
+              />
+            }
+            title={step.name}
+            className={cn(
+              skeleton && "font-data text-body-m font-regular",
+              removedFlow &&
+                "text-ink-2 line-through decoration-ink decoration-[1.5px]"
+            )}
+          />
           {hasOut && (
             <Handle
               type="source"
@@ -391,15 +385,15 @@ export function StepNode({ id, data }: NodeProps<StepNodeType>) {
               isConnectable={false}
             />
           )}
-        </Card>
+        </NodeCard>
       </div>
     )
   }
 
   return (
     <div className="map-step" style={style}>
-      <Card
-        size="sm"
+      <NodeCard
+        quiet={quiet}
         data-step-card=""
         data-changed={changed ? "" : undefined}
         data-highlight={isCurrent ? "current" : reached ? "impact" : undefined}
@@ -507,7 +501,7 @@ export function StepNode({ id, data }: NodeProps<StepNodeType>) {
             isConnectable={false}
           />
         )}
-      </Card>
+      </NodeCard>
     </div>
   )
 }

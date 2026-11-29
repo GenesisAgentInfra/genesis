@@ -49,23 +49,19 @@ function index<E>(lines: Line<E>[]): Pick<FlowGraph<E>, "out" | "into"> {
   return { out, into }
 }
 
-/**
- * The graph of a flow as the map describes it. A line that points back to a step already
- * on the walk from a trigger is a loop; the rest lead on. Steps read depth first, so each
- * branch is one run, and a step where branches meet comes after the last of them.
- */
-export function graphOf(
-  steps: MapStep[],
-  edges: MapEdge[]
-): FlowGraph<MapEdge> {
-  const known = new Set(steps.map((step) => step.step_id))
-  const leaving = new Map<string, MapEdge[]>()
+/** Back edges are annotated without removing either side of a dependency cycle. */
+export function backEdges<E extends { source: string; target: string }>(
+  ids: string[],
+  edges: E[]
+) {
+  const known = new Set(ids)
+  const leaving = new Map<string, E[]>()
   for (const edge of edges) {
     if (!known.has(edge.source) || !known.has(edge.target)) continue
     leaving.set(edge.source, [...(leaving.get(edge.source) ?? []), edge])
   }
 
-  const returning = new Set<MapEdge>()
+  const returning = new Set<E>()
   const state = new Map<string, "open" | "done">()
   const visit = (id: string) => {
     state.set(id, "open")
@@ -76,10 +72,25 @@ export function graphOf(
     }
     state.set(id, "done")
   }
-  const triggers = steps.filter((step) => step.kind === "trigger")
-  for (const step of [...triggers, ...steps])
-    if (!state.has(step.step_id)) visit(step.step_id)
+  for (const id of ids) if (!state.has(id)) visit(id)
+  return returning
+}
 
+/**
+ * The graph of a flow as the map describes it. A line that points back to a step already
+ * on the walk from a trigger is a loop; the rest lead on. Steps read depth first, so each
+ * branch is one run, and a step where branches meet comes after the last of them.
+ */
+export function graphOf(
+  steps: MapStep[],
+  edges: MapEdge[]
+): FlowGraph<MapEdge> {
+  const known = new Set(steps.map((step) => step.step_id))
+  const triggers = steps.filter((step) => step.kind === "trigger")
+  const returning = backEdges(
+    [...triggers, ...steps].map((step) => step.step_id),
+    edges
+  )
   const lines: Line<MapEdge>[] = edges.map((edge, at) => ({
     id: `${edge.source}>${edge.target}#${at}`,
     source: edge.source,

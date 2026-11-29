@@ -67,7 +67,7 @@ async function assertReadable(page, state) {
 
 async function automaticScale(page) {
   return page
-    .locator(".react-flow__viewport")
+    .locator(".react-flow__viewport:visible")
     .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)
 }
 
@@ -360,3 +360,139 @@ test("an architecture-only export opens the diagram and uses its language", asyn
   await page.reload()
   await page.locator('[data-view="business"][aria-selected="true"]').waitFor()
 })
+
+async function computed(locator, properties) {
+  return locator.evaluate((element, names) => {
+    const css = getComputedStyle(element)
+    return Object.fromEntries(names.map((name) => [name, css[name]]))
+  }, properties)
+}
+
+const surfaceAppearance = [
+  "backgroundColor",
+  "borderTopColor",
+  "borderTopWidth",
+  "borderRadius",
+  "boxShadow",
+]
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`code architecture shares the business canvas, cards and floating inspector at ${viewport.width}px`, async (t) => {
+    const payload = await loadSample("map")
+    const flow = payload.map.flows[0]
+    flow.steps = flow.steps.slice(0, 2)
+    flow.edges = flow.edges.slice(0, 1)
+    payload.map.flows = [flow]
+    payload.architecture = architectureSample()
+    const page = await openExport(t, payload, viewport)
+    const narrow = viewport.width < 768
+    if (narrow) {
+      await page
+        .getByRole("button", { name: /^(切换到深色|Switch to dark)$/ })
+        .click()
+      await page.locator('html[data-theme="dark"]').waitFor()
+    }
+    const graph = page.locator(".react-flow:visible")
+    const grid = page.locator(".map-grid:visible")
+    const zoom = page.getByRole("button", { name: /^(放大|Zoom in)$/ })
+    const close = page.getByRole("button", { name: /^(关闭|Close)$/ })
+    const toolbar = page
+      .locator('[data-slot="bubble-content"]:visible')
+      .filter({ has: zoom })
+    const edge = graph.locator("path.react-flow__edge-path[marker-end]").first()
+    const businessCard = graph.locator("[data-step-card]").first()
+    const capture = async (card, name) => ({
+      canvas: await graph.boundingBox(),
+      backdrop: await computed(grid, [
+        "backgroundColor",
+        "backgroundImage",
+        "backgroundSize",
+      ]),
+      toolbar: await computed(toolbar, [
+        ...surfaceAppearance,
+        "gap",
+        "padding",
+      ]),
+      zoomButton: await computed(zoom, ["height", "width", "borderRadius"]),
+      card: await computed(card, surfaceAppearance),
+      title: await computed(card.getByText(name, { exact: true }), [
+        "fontSize",
+        "lineHeight",
+        "fontWeight",
+        "color",
+      ]),
+      edge: await computed(edge, ["stroke", "strokeWidth"]),
+    })
+    const business = await capture(businessCard, flow.steps[0].name)
+    await businessCard.click()
+    const inspectorCard = (name) =>
+      page
+        .getByRole("heading", { name, exact: true })
+        .locator('xpath=ancestor::*[@data-slot="card"][1]')
+    const businessPanel = inspectorCard(flow.steps[0].name)
+    await businessPanel.waitFor()
+    const panelStyle = await computed(businessPanel, surfaceAppearance)
+    const businessBounds = await businessPanel.boundingBox()
+    await close.click()
+    await businessPanel.waitFor({ state: "hidden" })
+    await page.locator('[data-view="architecture"]').click()
+    const module = page.locator('[data-architecture-module="api"]')
+    await module.waitFor()
+    await waitForMap(page)
+    const architecture = await capture(module, "Order API")
+    for (const key of Object.keys(business)) {
+      assert.deepEqual(
+        architecture[key],
+        business[key],
+        `${key} differs between map views`
+      )
+    }
+    await module.focus()
+    await module.press(narrow ? "Space" : "Enter")
+    const modulePanel = inspectorCard("Order API")
+    await modulePanel.waitFor()
+    assert.deepEqual(await computed(modulePanel, surfaceAppearance), panelStyle)
+    assert.deepEqual(
+      await graph.boundingBox(),
+      architecture.canvas,
+      "opening details squeezed the graph"
+    )
+    const bounds = await modulePanel.boundingBox()
+    const controls = await toolbar.boundingBox()
+    const right = (box) => box.x + box.width
+    const bottom = (box) => box.y + box.height
+    assert.ok(
+      Math.abs(right(bounds) - right(businessBounds)) <= 1,
+      "inspector right margins differ"
+    )
+    assert.ok(
+      narrow
+        ? Math.abs(bottom(bounds) - bottom(businessBounds)) <= 1
+        : Math.abs(bounds.y - businessBounds.y) <= 1,
+      "inspector dock differs from the business map"
+    )
+    assert.ok(
+      narrow ? bottom(controls) <= bounds.y : right(controls) <= bounds.x,
+      "module inspector obstructs canvas controls"
+    )
+    await close.click()
+    await modulePanel.waitFor({ state: "hidden" })
+    assert.ok(
+      await module.evaluate((card) => document.activeElement === card),
+      "closing details should return keyboard focus to the selected module"
+    )
+    const initial = await automaticScale(page)
+    await zoom.click()
+    await page.waitForFunction((previous) => {
+      const active = [
+        ...document.querySelectorAll(".react-flow__viewport"),
+      ].find((el) => el.checkVisibility())
+      return (
+        active && new DOMMatrix(getComputedStyle(active).transform).a > previous
+      )
+    }, initial)
+  })
+}

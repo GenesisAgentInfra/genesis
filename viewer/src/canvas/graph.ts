@@ -149,13 +149,17 @@ export function riskCount(
   return count || coupon?.risky || data.risk !== undefined ? count : undefined
 }
 
+export function compactCardHeight(name: string, width: number) {
+  return Math.max(PILL_H, 18 + Math.max(24, wrappedHeight(name, width - 58)))
+}
+
 function heightOf(data: StepNodeData, t: Strings): number {
   // Border and 12px padding on each side, a 24px icon and an 8px gap.
   const inner = data.width - 26
   const nameWidth = inner - 32
   const nameHeight = (name: string) =>
     Math.max(24, wrappedHeight(name, nameWidth))
-  if (data.compact) return Math.max(PILL_H, nameHeight(data.step.name) + 18)
+  if (data.compact) return compactCardHeight(data.step.name, data.width)
 
   // Reserve the tallest change upfront: moving to the next change on the same card
   // keeps its ports, neighbors and any branch labels in their original positions.
@@ -499,7 +503,11 @@ export function buildGraph(
   }
 
   const gone = view.removedSteps.filter((coupon) => coupon.place.removed_step)
-  const size = arrange(nodes, flowEdges, max, t)
+  const size = arrangeLanes(nodes, flowEdges, max, {
+    nameOf: (data) => data.step.name,
+    isStart: (data) => data.step.kind === "trigger",
+    heightOf: (data) => heightOf(data, t),
+  })
   const { cardWidth } = size
   const run = gone.length * (cardWidth + 20) - 20
 
@@ -573,7 +581,7 @@ export function buildGraph(
 }
 
 /** What is drawn of a flow, as a graph: its steps in the order given, its lines as marked. */
-export function graphOfDrawing(nodes: StepNode[], edges: FlowEdge[]) {
+export function graphOfDrawing(nodes: { id: string }[], edges: FlowEdge[]) {
   return drawnGraph(
     nodes.map((node) => node.id),
     edges.map((edge): Line<FlowEdge> => ({
@@ -594,11 +602,17 @@ export function graphOfDrawing(nodes: StepNode[], edges: FlowEdge[]) {
  * one dashed box. A step's column is how many steps lead up to it at most, every column is
  * as wide as a card, and a gap between columns is as wide as the labels and turns in it.
  */
-function arrange(
-  nodes: StepNode[],
+export function arrangeLanes<
+  D extends { width: number; slot: number; stub?: number },
+>(
+  nodes: { id: string; position: Point; data: D }[],
   edges: FlowEdge[],
   span: number,
-  t: Strings
+  card: {
+    nameOf: (data: D) => string
+    isStart: (data: D) => boolean
+    heightOf: (data: D) => number
+  }
 ): {
   cardWidth: number
   w: number
@@ -652,9 +666,8 @@ function arrange(
         )
     )
   const first =
-    nodes.find(
-      (node) => node.data.step.kind === "trigger" && !into.get(node.id)?.length
-    )?.id ?? order[0]
+    nodes.find((node) => card.isStart(node.data) && !into.get(node.id)?.length)
+      ?.id ?? order[0]
   const main = [first]
   const onMain = new Set(main)
   for (let at = first; ;) {
@@ -881,7 +894,7 @@ function arrange(
   const roomPerColumn = Math.floor((span - gaps) / cols)
   const longestName = Math.max(
     ...nodes.map(({ data }) =>
-      data.stub ? 0 : 58 + textWidth(data.step.name, 14, 8.5)
+      data.stub ? 0 : 58 + textWidth(card.nameOf(data), 14, 8.5)
     )
   )
   const cardWidth = Math.max(
@@ -891,7 +904,7 @@ function arrange(
   for (const { data } of nodes) {
     if (data.stub) continue
     data.width = cardWidth
-    data.slot = heightOf(data, t)
+    data.slot = card.heightOf(data)
   }
 
   const rowH = Array.from({ length: rows }, () => PILL_H)

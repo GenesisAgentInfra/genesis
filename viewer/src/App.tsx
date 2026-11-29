@@ -8,16 +8,7 @@ import {
   useStoreApi,
   type OnMove,
 } from "@xyflow/react"
-import {
-  Boxes,
-  Maximize,
-  Minus,
-  Moon,
-  Play,
-  Plus,
-  Sun,
-  Workflow,
-} from "lucide-react"
+import { Boxes, Moon, Play, Sun, Workflow } from "lucide-react"
 
 import {
   GraphicalProvider,
@@ -31,6 +22,8 @@ import { GraphicalPreview } from "../graphical/preview-context"
 import { ArchitectureView } from "@/architecture/view"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CommitRange } from "@/components/commit-range"
+import { usePresence } from "@/canvas/presence"
+import { FloatingPanel } from "@/components/inspector"
 import { DetailPanel, type PanelSubject } from "@/components/detail-panel"
 import { Headline } from "@/components/headline"
 import { MapMark } from "@/components/map-mark"
@@ -40,7 +33,6 @@ import { Separator } from "@/components/ui/separator"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import {
   MAX_ZOOM,
-  ZOOM_MS,
   easeOut,
   panelWidth,
   readingArea,
@@ -59,7 +51,9 @@ import {
   stepLook,
   type Spotlight,
 } from "@/canvas/emphasis"
-import { FlowEdge } from "@/canvas/flow-edge"
+import { CanvasToolbar } from "@/canvas/toolbar"
+import { useMedia } from "@/canvas/use-media"
+import { DiagramMarkers, FlowEdge } from "@/canvas/flow-edge"
 import { type StepNode as StepNodeType } from "@/canvas/graph"
 import { StepNode } from "@/canvas/step-node"
 import {
@@ -108,48 +102,10 @@ const EDGE_TYPES = {
   flow: FlowEdge,
 }
 /** Arrowheads for the lines, one per line colour. */
-const ARROWS = [
-  ["arrow", "var(--edge)"],
-  ["arrow-strong", "var(--edge-strong)"],
-  ["arrow-impact", "var(--select)"],
-  ["arrow-exception", "var(--edge-exception)"],
-  ["arrow-exception-strong", "var(--edge-exception-strong)"],
-] as const
+
 /** How long cards take to slide to their places when a module opens or closes; the
  *  styles read it as `--morph`. */
 const MORPH_MS = 320
-
-/** Whether a media query holds, kept up to date. */
-function useMedia(query: string) {
-  const [holds, setHolds] = React.useState(
-    () => window.matchMedia(query).matches
-  )
-  React.useEffect(() => {
-    const list = window.matchMedia(query)
-    const update = () => setHolds(list.matches)
-    update()
-    list.addEventListener("change", update)
-    return () => list.removeEventListener("change", update)
-  }, [query])
-  return holds
-}
-
-/**
- * What is on show, kept while it leaves: when the value goes, the last one stays, marked
- * as leaving, until `done` is called at the end of its exit. Without an exit to wait for
- * (`animate` false) it goes at once.
- */
-function usePresence<T>(value: T | undefined, animate: boolean) {
-  const [last, setLast] = React.useState(value)
-  if (value !== undefined && value !== last) setLast(value)
-  if (value === undefined && last !== undefined && !animate) setLast(undefined)
-  const done = React.useCallback(() => setLast(undefined), [])
-  return {
-    shown: value ?? (animate ? last : undefined),
-    leaving: value === undefined && last !== undefined && animate,
-    done,
-  }
-}
 
 export function App({ model }: { model: Model }) {
   const { theme, setTheme, toggle } = useTheme()
@@ -703,11 +659,6 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
     }),
     [go]
   )
-  const zoomBy = {
-    duration: reducedMotion ? 0 : ZOOM_MS,
-    ease: easeOut,
-    interpolate: "linear" as const,
-  }
 
   const visibleCanvas = readingArea(screen, showPanel)
   return (
@@ -734,25 +685,7 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
               go({ do: "touch" })
           }}
         >
-          <svg aria-hidden className="pointer-events-none absolute size-0">
-            <defs>
-              {ARROWS.map(([id, color]) => (
-                <marker
-                  key={id}
-                  id={id}
-                  viewBox="0 0 10 10"
-                  markerWidth="9"
-                  markerHeight="9"
-                  refX="9.5"
-                  refY="5"
-                  orient="auto"
-                  markerUnits="userSpaceOnUse"
-                >
-                  <path d="M1 1.2 L9.5 5 L1 8.8 Z" style={{ fill: color }} />
-                </marker>
-              ))}
-            </defs>
-          </svg>
+          <DiagramMarkers />
           <div
             ref={wrapper}
             className="absolute inset-0"
@@ -842,108 +775,44 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
             </header>
           )}
 
-          <div
-            className={cn(
-              "pointer-events-none absolute inset-x-0 z-10 flex flex-wrap items-center justify-center gap-m px-l",
-              showPanel && narrow
-                ? "bottom-[calc(52dvh+var(--space-xl))]"
-                : "bottom-(--space-xl)",
-              showPanel && !narrow && "right-[calc(var(--panel-w)+24px)]"
-            )}
+          <CanvasToolbar
+            t={t}
+            narrow={narrow}
+            panelOpen={showPanel}
+            onFit={atlas.nodes.length ? () => go({ do: "fit" }) : undefined}
+            leading={
+              walk && (
+                <WalkBar
+                  t={t}
+                  flow={model.flowById.get(walk.flowId)?.flow.name ?? ""}
+                  step={
+                    nodeById.get(walk.steps[walk.at]) as
+                      StepNodeType | undefined
+                  }
+                  done={walk.done}
+                  onStop={() => go({ do: "endWalk" })}
+                />
+              )
+            }
           >
-            {walk && (
-              <WalkBar
-                t={t}
-                flow={model.flowById.get(walk.flowId)?.flow.name ?? ""}
-                step={
-                  nodeById.get(walk.steps[walk.at]) as StepNodeType | undefined
-                }
-                done={walk.done}
-                onStop={() => go({ do: "endWalk" })}
-              />
-            )}
-            <Bubble
-              variant="outline"
-              className="pointer-events-auto max-w-full *:data-[slot=bubble-content]:bg-card"
-            >
-              <BubbleContent
-                role="group"
-                aria-label={t.canvasControls}
-                className="flex items-center gap-xxs overflow-visible rounded-full px-s py-xxs shadow-md"
+            {!hasViews && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={theme === "dark" ? t.toLight : t.toDark}
+                title={theme === "dark" ? t.toLight : t.toDark}
+                onClick={toggleTheme}
               >
-                {atlas.nodes.length > 0 && (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t.zoomOut}
-                      title={t.zoomOut}
-                      onClick={() => void flow.zoomOut(zoomBy)}
-                    >
-                      <Minus />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t.zoomIn}
-                      title={t.zoomIn}
-                      onClick={() => void flow.zoomIn(zoomBy)}
-                    >
-                      <Plus />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t.fitView}
-                      title={t.fitView}
-                      onClick={() => go({ do: "fit" })}
-                    >
-                      <Maximize />
-                    </Button>
-                    {!hasViews && (
-                      <Separator
-                        aria-hidden
-                        orientation="vertical"
-                        className="mx-xs my-1.5"
-                      />
-                    )}
-                  </>
-                )}
-                {!hasViews && (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={theme === "dark" ? t.toLight : t.toDark}
-                    title={theme === "dark" ? t.toLight : t.toDark}
-                    onClick={toggleTheme}
-                  >
-                    {theme === "dark" ? <Sun /> : <Moon />}
-                  </Button>
-                )}
-              </BubbleContent>
-            </Bubble>
-          </div>
+                {theme === "dark" ? <Sun /> : <Moon />}
+              </Button>
+            )}
+          </CanvasToolbar>
 
           {panel.shown && (
-            <aside
-              data-panel
-              inert={panel.leaving}
-              onAnimationEnd={(event) => {
-                if (
-                  panel.leaving &&
-                  event.animationName === "panel-out" &&
-                  event.target === event.currentTarget
-                )
-                  panel.done()
-              }}
-              className={cn(
-                "absolute z-20",
-                // Short details take their natural height; longer content scrolls inside the card.
-                narrow
-                  ? "inset-x-2 bottom-2 h-[52dvh] [--panel-from:0_var(--space-xxl)]"
-                  : "top-[calc(var(--viewer-bar-height)+var(--space-xl))] right-4 max-h-[calc(100%-var(--viewer-bar-height)-var(--space-xl)*2)] w-(--panel-w) [--panel-from:var(--space-xl)_0]",
-                panel.leaving ? "panel-out" : "panel-in"
-              )}
+            <FloatingPanel
+              narrow={narrow}
+              leaving={panel.leaving}
+              onExited={panel.done}
             >
               <DetailPanel
                 // Each new subject starts at the top with its code folded.
@@ -970,7 +839,7 @@ function Viewer({ model, theme, toggleTheme }: ViewerProps) {
                 }
                 onClose={() => go({ do: "close" })}
               />
-            </aside>
+            </FloatingPanel>
           )}
         </div>
       </AtlasContext.Provider>

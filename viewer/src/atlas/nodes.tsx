@@ -17,9 +17,10 @@ import {
 } from "lucide-react"
 
 import { NumberDisc, StatusMark } from "@/canvas/step-node"
+import { MapGroupHeading, MapGroupSurface } from "@/components/map-group"
 import { ReviewBadge } from "@/components/review-badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardTitle } from "@/components/ui/card"
 import { useCanvas } from "@/canvas/context"
 import { cn } from "@/lib/utils"
 import { coverageKind, shortSummary } from "@/presentation"
@@ -77,26 +78,16 @@ export function ModuleView({ id, data }: NodeProps<ModuleNode>) {
           bottom: `calc(100% - ${data.heading.height - 14}px)`,
         }}
       >
-        <h2
-          className={cn(
-            "min-w-0 font-display text-body-xl font-medium [overflow-wrap:anywhere] text-ink",
-            data.heading.stacked && "basis-full"
-          )}
-        >
-          {data.title}
-        </h2>
-        <span
-          className={cn(
-            "shrink-0 corner-s px-s text-body-s font-medium tabular-nums",
+        <MapGroupHeading
+          title={data.title}
+          count={
             data.changes
-              ? "bg-ink/[0.07] text-ink-2"
-              : "bg-ink/[0.05] text-ink-3"
-          )}
-        >
-          {data.changes
-            ? t.moduleChanges(data.changes)
-            : t.moduleFlows(data.flows)}
-        </span>
+              ? t.moduleChanges(data.changes)
+              : t.moduleFlows(data.flows)
+          }
+          stacked={data.heading.stacked}
+          emphasized={Boolean(data.changes)}
+        />
         {/* One button in one place opens the module and closes it again, so the way in and
             the way back are never a guess. On a cell it sits at the heading's right; on a
             module that runs the full width it follows the count, so it stays in view when
@@ -153,69 +144,58 @@ export function FlowCardView({ data }: NodeProps<FlowCardNode>) {
   const { onRun } = useAtlas()
   const away = canvas.away(data.flowId || OFF_MAP)
   return (
-    <Card
-      data-tone={data.tone}
-      className={cn(
-        "pointer-events-none h-full w-full gap-0 rounded-3xl bg-(--flow) py-0 shadow-none ring-0 transition-opacity duration-160",
-        away && "opacity-85"
-      )}
-    >
-      <CardHeader
-        className="flex shrink-0 items-center"
-        style={{ height: data.heading.height }}
+    <MapGroupSurface height={data.heading.height} tone={data.tone} away={away}>
+      <div
+        className="pointer-events-auto flex min-w-0 origin-left cursor-pointer flex-wrap items-center gap-x-m gap-y-xs"
+        style={headingStyle(data.heading.lift)}
       >
         <div
-          className="pointer-events-auto flex min-w-0 origin-left cursor-pointer flex-wrap items-center gap-x-m gap-y-xs"
-          style={headingStyle(data.heading.lift)}
+          className={cn(
+            "flex min-w-0 items-center gap-m",
+            data.heading.stacked && "basis-full"
+          )}
         >
-          <div
+          {data.tone && (
+            // The most pressing change on the flow, in its one colour.
+            <span
+              aria-hidden
+              className="size-1.5 shrink-0 corner-full bg-tone"
+            />
+          )}
+          <CardTitle
+            title={data.name}
             className={cn(
-              "flex min-w-0 items-center gap-m",
-              data.heading.stacked && "basis-full"
+              "min-w-0 text-body-m font-medium [overflow-wrap:anywhere] text-ink",
+              data.code && "font-data text-body-m font-regular",
+              data.struck &&
+                "text-ink-2 line-through decoration-ink decoration-[1.5px]"
             )}
           >
-            {data.tone && (
-              // The most pressing change on the flow, in its one colour.
-              <span
-                aria-hidden
-                className="size-1.5 shrink-0 corner-full bg-tone"
-              />
-            )}
-            <CardTitle
-              title={data.name}
-              className={cn(
-                "min-w-0 text-body-m font-medium [overflow-wrap:anywhere] text-ink",
-                data.code && "font-data text-body-m font-regular",
-                data.struck &&
-                  "text-ink-2 line-through decoration-ink decoration-[1.5px]"
-              )}
-            >
-              {data.name}
-            </CardTitle>
-          </div>
-          {data.code && (
-            <span className="shrink-0 corner-s bg-field px-xs pb-xxs text-body-s text-ink-3">
-              {t.skeletonTag}
-            </span>
-          )}
-          {data.flowId && !data.struck && !canvas.focus && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={(event) => {
-                event.stopPropagation()
-                onRun(data.flowId)
-              }}
-              className="nodrag nopan ml-xs"
-            >
-              <Play aria-hidden className="size-3" />
-              {t.runFlow}
-            </Button>
-          )}
+            {data.name}
+          </CardTitle>
         </div>
-      </CardHeader>
-    </Card>
+        {data.code && (
+          <span className="shrink-0 corner-s bg-field px-xs pb-xxs text-body-s text-ink-3">
+            {t.skeletonTag}
+          </span>
+        )}
+        {data.flowId && !data.struck && !canvas.focus && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={(event) => {
+              event.stopPropagation()
+              onRun(data.flowId)
+            }}
+            className="nodrag nopan ml-xs"
+          >
+            <Play aria-hidden className="size-3" />
+            {t.runFlow}
+          </Button>
+        )}
+      </div>
+    </MapGroupSurface>
   )
 }
 

@@ -1,79 +1,100 @@
-import { Graph, layout, type Point } from "@dagrejs/dagre"
 import type { Node, Edge } from "@xyflow/react"
-import { singleLineWidth, wrappedHeight } from "@/canvas/text-size"
+import {
+  arrangeLanes,
+  compactCardHeight,
+  type FlowEdge,
+  type Point,
+} from "@/canvas/graph"
+import { backEdges } from "@/flow-graph"
 import type { CodeArchitecture } from "@/types"
 
-const CARD_WIDTH = 230
-const TEXT_WIDTH = CARD_WIDTH - 32
-
-/** Reserve space for the actual card and edge text before routing dependencies.
- * Diagram IDs are local so repository identifiers never become graphlib keys. */
-export function architectureDrawing(data: CodeArchitecture, vertical: boolean) {
-  const graph = new Graph({ multigraph: true })
-  graph.setGraph({
-    rankdir: vertical ? "TB" : "LR",
-    nodesep: 34,
-    ranksep: 44,
-    edgesep: 18,
-    marginx: 16,
-    marginy: 16,
-  })
+/** Use the same lanes, ports, label placements and return paths as business steps. */
+export function architectureDrawing(data: CodeArchitecture, span = 1280) {
   const keys = new Map(data.modules.map((module, i) => [module.id, `m${i}`]))
-  for (const module of data.modules) {
-    graph.setNode(keys.get(module.id)!, {
-      width: CARD_WIDTH,
-      height:
-        42 +
-        (module.evidence.length ? 23 : 0) +
-        wrappedHeight(module.name, TEXT_WIDTH - 27, "body-m") +
-        wrappedHeight(module.responsibility, TEXT_WIDTH, "body-s"),
+  const neighbors = new Map(
+    data.modules.map((module) => [module.id, new Set<string>()])
+  )
+  const returning = backEdges([...keys.keys()], data.dependencies)
+  const inputs = new Set<string>()
+  const outputs = new Set<string>()
+  const routed: (FlowEdge & {
+    dependency: CodeArchitecture["dependencies"][number]
+  })[] = []
+  for (const [index, dependency] of data.dependencies.entries()) {
+    const { source, target, label } = dependency
+    const from = keys.get(source),
+      to = keys.get(target)
+    if (!from || !to) continue
+    inputs.add(target)
+    outputs.add(source)
+    neighbors.get(source)!.add(target)
+    neighbors.get(target)!.add(source)
+    routed.push({
+      dependency,
+      id: `d${index}`,
+      source: from,
+      target: to,
+      sourceHandle: "out",
+      targetHandle: "in",
+      data: {
+        label,
+        back: returning.has(dependency),
+        exception: false,
+        uncertain: false,
+      },
     })
   }
-  const edges = data.dependencies.flatMap((dependency, index) => {
-    const source = keys.get(dependency.source)
-    const target = keys.get(dependency.target)
-    if (!source || !target) return []
-    const id = `d${index}`
-    const width = Math.min(
-      152,
-      singleLineWidth(dependency.label, "body-s") + 12
-    )
-    const height = wrappedHeight(dependency.label, width - 12, "body-s") + 8
-    graph.setEdge(source, target, { width, height, labelpos: "c" }, id)
-    return [{ id, source, target, dependency, width }]
+  const placed = data.modules.map((module) => ({
+    id: keys.get(module.id)!,
+    position: { x: 0, y: 0 },
+    data: {
+      module,
+      neighbors: neighbors.get(module.id)!,
+      hasIn: inputs.has(module.id),
+      hasOut: outputs.has(module.id),
+      width: 0,
+      slot: 0,
+    },
+  }))
+  const { w, h } = arrangeLanes(placed, routed, span, {
+    nameOf: (d) => d.module.name,
+    isStart: (d) => !d.hasIn,
+    heightOf: (d) => compactCardHeight(d.module.name, d.width),
   })
-  layout(graph)
-  const nodes = data.modules.map((module) => {
-    const id = keys.get(module.id)!
-    const { x, y, width, height } = graph.node(id)
+  // A return lane can wrap around the first and last column. Keep it within the frame.
+  const corners = routed.flatMap((edge) => edge.data?.points ?? [])
+  const dx = 16 - Math.min(0, ...corners.map((p) => p.x))
+  const dy = 16
+  const move = ({ x, y }: Point) => ({ x: x + dx, y: y + dy })
+  const nodes = placed.map((node) => ({
+    ...node,
+    type: "codeModule" as const,
+    position: move(node.position),
+    width: node.data.width,
+    height: node.data.slot,
+  }))
+  const edges = routed.map((edge) => {
+    const d = edge.data!
     return {
-      id,
-      type: "codeModule" as const,
-      position: { x: x - width / 2, y: y - height / 2 },
-      width,
-      height,
-      data: { module },
-    }
-  })
-  const routed = edges.map(({ id, source, target, dependency, width }) => {
-    const { x, y, points } = graph.edge(source, target, id) as {
-      x: number
-      y: number
-      points: Point[]
-    }
-    return {
-      id,
-      source,
-      target,
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      sourceHandle: "out",
+      targetHandle: "in",
       type: "dependency" as const,
-      data: { dependency, x, y, width, points },
+      data: {
+        dependency: edge.dependency,
+        points: d.points!.map(move),
+        labelAt: move(d.labelAt!),
+        back: d.back,
+      },
     }
   })
   return {
     nodes,
-    edges: routed,
-    width: Number(graph.graph().width),
-    height: Number(graph.graph().height),
+    edges,
+    width: dx + Math.max(w, ...corners.map((p) => p.x)) + 16,
+    height: h + dy + 16,
   }
 }
 

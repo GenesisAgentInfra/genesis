@@ -23,6 +23,8 @@ const zh = {
   mapViews: "地图视图",
   businessFlows: "业务流程",
   codeArchitecture: "代码架构",
+  moduleDependencies: "模块依赖",
+  codeModuleCount: (n: number) => `${n} 个模块`,
   architectureLegend: "按源码归纳 · 箭头从使用方指向提供方",
   architectureSize: (modules: number, edges: number) =>
     `${modules} 个代码模块 · ${edges} 条依赖`,
@@ -213,6 +215,8 @@ const en: Strings = {
   mapViews: "Map views",
   businessFlows: "Business flows",
   codeArchitecture: "Code architecture",
+  moduleDependencies: "Module dependencies",
+  codeModuleCount: (n) => `${n} module${n === 1 ? "" : "s"}`,
   architectureLegend:
     "Source-based interpretation · Arrows point to the module being used",
   architectureSize: (modules, edges) =>
