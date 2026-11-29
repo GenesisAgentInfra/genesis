@@ -112,6 +112,8 @@ export interface FlowEdgeData extends Record<string, unknown> {
   points?: Point[]
   /** Where its label sits. */
   labelAt?: Point
+  /** A long caption opens in a popover when its local lane is narrower than usual. */
+  labelLimit?: number
 }
 
 export type StepNode = Node<StepNodeData, "step">

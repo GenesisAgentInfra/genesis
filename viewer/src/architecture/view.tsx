@@ -10,6 +10,7 @@ import {
 } from "@xyflow/react"
 import {
   MAX_ZOOM,
+  WALK_ZOOM,
   overviewViewport,
   panelWidth,
   readingArea,
@@ -129,6 +130,8 @@ function Diagram({
   const width = useStore((s) => s.width)
   const height = useStore((s) => s.height)
   const narrow = useMedia("(max-width: 767px)")
+  const phone = useMedia("(max-width: 699px)")
+  const compact = useMedia("(max-width: 1099px)")
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)")
   const { document: theme } = useGraphicalTheme()
   const motion = reducedMotion
@@ -136,9 +139,24 @@ function Diagram({
     : motionDuration(largeMotionCurve(theme.theme.animation))
   const module = architecture.modules.find((m) => m.id === selected)
   const panel = usePresence(module, motion > 0)
+  const overview = React.useMemo(
+    () => architectureDrawing(architecture, phone, compact),
+    [architecture, phone, compact]
+  )
+  const paneWidth = readingArea(
+    { width, height, headline: 0, narrow },
+    false
+  ).width
+  const fold =
+    !phone &&
+    narrow &&
+    width > 0 &&
+    overview.groups.length > 0 &&
+    overview.width * WALK_ZOOM > paneWidth
+  const stacked = phone || fold
   const drawing = React.useMemo(
-    () => architectureDrawing(architecture, narrow),
-    [architecture, narrow]
+    () => (fold ? architectureDrawing(architecture, true) : overview),
+    [architecture, fold, overview]
   )
   const edges = React.useMemo(() => {
     const masks = architecture.system ? crossingMasks(drawing.edges) : null
@@ -167,10 +185,12 @@ function Diagram({
   )
   // In a stacked map the heading can use the space above the dependency tracks.
   const headingRight =
-    narrow || !drawing.groups.length ? drawing.width : groupRight
+    stacked || !drawing.groups.length
+      ? drawing.left + drawing.width
+      : groupRight
   const titleWidth = Math.min(
     Math.max(220, headingRight - titleX),
-    narrow ? Math.max(220, width - 48) : 960
+    stacked ? Math.max(220, width - 48) : Math.max(960, width - 72)
   )
   const count = architecture.subsystems
     ? t.subsystemCount(architecture.subsystems.length)
@@ -183,9 +203,9 @@ function Diagram({
     ) + 40
   const bounds = React.useMemo(
     () => ({
-      x: 0,
+      x: drawing.left,
       y: drawing.top - titleHeight,
-      width: Math.max(titleX + titleWidth, drawing.width),
+      width: Math.max(titleX + titleWidth - drawing.left, drawing.width),
       height: drawing.height + titleHeight,
     }),
     [drawing, titleHeight, titleWidth, titleX]

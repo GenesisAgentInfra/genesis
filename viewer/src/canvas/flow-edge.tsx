@@ -62,7 +62,9 @@ export function DiagramLine({
   const labelX = data?.labelAt?.x ?? (sourceX + targetX) / 2
   const labelY = data?.labelAt?.y ?? (sourceY + targetY) / 2
   const label = data?.label
-  const longLabel = Boolean(label && isLongEdgeLabel(label))
+  const longLabel = Boolean(
+    label && (data?.labelLimit || isLongEdgeLabel(label))
+  )
   // A line that stands for steps left out is dotted, like an ellipsis.
   const skipped = Boolean(data?.skipped)
   const { dark, impact, dashed, draws, travels, start, duration } = look
@@ -204,7 +206,9 @@ export function DiagramLine({
             style={
               {
                 transform: `translate(-50%, -100%) translate(${labelX}px, ${labelY - 2}px)`,
-                maxWidth: longLabel ? EDGE_LABEL_LIMIT : undefined,
+                maxWidth: longLabel
+                  ? (data?.labelLimit ?? EDGE_LABEL_LIMIT)
+                  : undefined,
                 "--edge-label-opacity": opacity,
               } as React.CSSProperties
             }

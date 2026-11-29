@@ -114,15 +114,19 @@ function flatDrawing(
   }
 }
 
-export function architectureDrawing(data: CodeArchitecture, narrow = false) {
+export function architectureDrawing(
+  data: CodeArchitecture,
+  narrow = false,
+  compact = false
+) {
   const names = new Map(data.modules.map((module) => [module.id, module.name]))
   const describe = ({ source, target, label }: ModuleDependency) =>
     `${names.get(source)} → ${names.get(target)} · ${label}`
   if (!data.system) {
     const legacy = flatDrawing(data, describe)
-    return { ...legacy, groups: [], top: 0 }
+    return { ...legacy, groups: [], left: 0, top: 0 }
   }
-  const layout = subsystemLayout(data, narrow)
+  const layout = subsystemLayout(data, narrow, compact)
   const keys = new Map(data.modules.map((module, i) => [module.id, `m${i}`]))
   const nodes = data.modules.map((module) => {
     const { x, y, width, height } = layout.modules.get(module.id)!
@@ -147,7 +151,15 @@ export function architectureDrawing(data: CodeArchitecture, narrow = false) {
     }
   })
   const edges = layout.routes.map(
-    ({ id, dependency, points, labelAt, sourceHandle, targetHandle }) => ({
+    ({
+      id,
+      dependency,
+      points,
+      labelAt,
+      labelLimit,
+      sourceHandle,
+      targetHandle,
+    }) => ({
       id,
       source: keys.get(dependency.source)!,
       target: keys.get(dependency.target)!,
@@ -155,15 +167,29 @@ export function architectureDrawing(data: CodeArchitecture, narrow = false) {
       targetHandle,
       ariaLabel: describe(dependency),
       type: "dependency" as const,
-      data: { dependency, points, labelAt, back: false },
+      data: { dependency, points, labelAt, labelLimit, back: false },
     })
   )
+  // Frame the ink. Track allocation leaves padding outside the outermost line,
+  // which costs a full card edge when the viewer occupies a split pane.
+  let left = Infinity,
+    right = -Infinity
+  for (const box of [...layout.frames, ...layout.labelRects.values()]) {
+    left = Math.min(left, box.x)
+    right = Math.max(right, box.x + box.width)
+  }
+  for (const route of layout.routes)
+    for (const p of route.points) {
+      left = Math.min(left, p.x)
+      right = Math.max(right, p.x)
+    }
   return {
     nodes,
     edges,
     groups: layout.frames,
     top: layout.top,
-    width: layout.width,
+    left: Number.isFinite(left) ? left : 0,
+    width: right > left ? right - left : layout.width,
     height: layout.bottom - layout.top,
   }
 }

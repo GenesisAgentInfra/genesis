@@ -404,6 +404,65 @@ for (const viewport of [
   })
 }
 
+test("a split pane frames the entire subsystem diagram across viewport widths", async (t) => {
+  const payload = await loadSample("map")
+  const architecture = architectureSample()
+  const groups = {
+    intake: ["api", "batch"],
+    inventory: ["stock", "catalog"],
+    review: ["audit", "checks"],
+    delivery: ["report", "reader"],
+  }
+  architecture.subsystems = Object.keys(groups).map((id) => ({ id, name: id }))
+  architecture.modules = Object.entries(groups).flatMap(([subsystem, ids]) =>
+    ids.map((id) => ({ ...architecture.modules[0], id, name: id, subsystem }))
+  )
+  architecture.dependencies = [
+    ["api", "stock", "Stock"],
+    ["batch", "catalog", "Catalog"],
+    ["catalog", "stock", "Look up"],
+    ["api", "audit", "Review changes"],
+    ["batch", "audit", "Review records"],
+    ["audit", "checks", "Check"],
+    ["report", "audit", "Load review"],
+    ["report", "reader", "Render"],
+  ].map(([source, target, label]) => ({
+    source,
+    target,
+    label,
+    evidence: architecture.modules[0].evidence,
+  }))
+  payload.architecture = architecture
+  const page = await openExport(t, payload, { width: 760, height: 820 })
+  await page.locator('[data-view="architecture"]').click()
+  await page.locator("[data-architecture-system]").waitFor()
+  for (const width of [760, 700, 900]) {
+    await page.setViewportSize({ width, height: 820 })
+    await page.waitForFunction(
+      ({ width, groups }) => {
+        const frames = [
+          ...document.querySelectorAll("[data-architecture-subsystem]"),
+        ].map((el) => el.getBoundingClientRect())
+        const rightOfCaller = () => {
+          const caller = document
+            .querySelector('[data-architecture-subsystem="intake"]')
+            .getBoundingClientRect()
+          const provider = document
+            .querySelector('[data-architecture-subsystem="review"]')
+            .getBoundingClientRect()
+          return caller.right <= provider.left
+        }
+        return (
+          frames.length === groups &&
+          frames.every((r) => r.width > 0 && r.left >= 0 && r.right <= width) &&
+          (width < 760 || rightOfCaller())
+        )
+      },
+      { width, groups: architecture.subsystems.length }
+    )
+  }
+})
+
 test("each dependency has distinct endpoints and can be traced individually", async (t) => {
   const payload = await loadSample("map")
   const architecture = architectureSample()

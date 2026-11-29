@@ -92,6 +92,8 @@ flow, with a test-coverage verdict for each change and the risks the agent raise
   form one column, with the dependencies between them routed to its right.
   Selecting a module shows its purpose, input and outcome. Older sessions with a
   single interface description display that description alongside the purpose.
+  A single dependency between vertically adjacent modules follows their common centerline.
+  Modules facing their peers in the same order share rows so their ports can connect directly.
   Each dependency attaches separately to both module cards. Hovering a line or focusing
   it with the keyboard highlights the relationship and both modules. Maps from
   sessions without submitted architecture still open on their existing views.

@@ -38,6 +38,7 @@ interface Wire {
   id: string
   dependency: ModuleDependency
   width: number
+  labelLimit?: number
   local: boolean
   source: PortSlot
   target: PortSlot
@@ -50,7 +51,8 @@ const PAD = 16
 const LABEL_H = 20
 const TRACK_GAP = 12
 const DOCK_GAP = 10
-export const VERTICAL_PORT_INSET = 12
+const LOCAL_LABEL_GAP = 8
+const RECIPROCAL_PORT_GAP = 18
 
 /** Keep cyclic relations facing their real destination, while ranking the remaining DAG. */
 function orderedColumns(data: SystemArchitecture, narrow: boolean) {
@@ -126,34 +128,82 @@ function orderedColumns(data: SystemArchitecture, narrow: boolean) {
       col.sort((a, b) => score.get(a.id)! - score.get(b.id)!)
     }
   }
-  if (!narrow) return cols
+  if (!narrow) {
+    // If two providers share a side, interleaved rows in their common caller
+    // force a crossing regardless of which provider is placed first. Move the
+    // exclusive provider across that caller and keep the shared one by its peers.
+    if (
+      !back.size &&
+      cols.length === 2 &&
+      cols[1].length === 2 &&
+      cols[0].length > 1
+    ) {
+      const callersOf = (provider: Group) => new Set(neighbors.get(provider.id))
+      const exclusive = cols[1].find((p) => callersOf(p).size === 1)
+      const shared = cols[1].find((p) => callersOf(p).size === cols[0].length)
+      if (exclusive && shared) {
+        const commonCaller = neighbors.get(exclusive.id)![0]
+        const row = new Map(commonCaller.members.map((m, i) => [m.id, i]))
+        const reaches = (provider: Group) => {
+          let first = Infinity,
+            last = -Infinity
+          for (const { source, target } of data.dependencies) {
+            const i = row.get(source)
+            if (i !== undefined && owner.get(target) === provider.id) {
+              first = Math.min(first, i)
+              last = Math.max(last, i)
+            }
+          }
+          return { first, last }
+        }
+        const a = reaches(exclusive),
+          b = reaches(shared)
+        if (a.first < b.last && b.first < a.last) {
+          const callers = [
+            commonCaller,
+            ...cols[0].filter((g) => g !== commonCaller),
+          ]
+          const split = [[exclusive], callers, [shared]]
+          split.forEach((column, c) =>
+            column.forEach((g) => {
+              g.col = c
+            })
+          )
+          return split
+        }
+      }
+    }
+    return cols
+  }
   const stacked = cols.flat()
   // In one column, interleaved dependency intervals must cross. Put related
   // subsystems alongside each other before assigning their individual tracks.
   if (stacked.length <= 20 && deps.length <= 100) {
+    const external = data.dependencies.filter(
+      (e) => owner.get(e.source) !== owner.get(e.target)
+    )
     const score = (order: Group[]) => {
       const rows = new Map(
         order.flatMap((group) => group.members).map((m, i) => [m.id, i])
       )
-      const spans = data.dependencies
-        .filter((e) => owner.get(e.source) !== owner.get(e.target))
-        .map((e) => {
-          const a = rows.get(e.source)!,
-            b = rows.get(e.target)!
-          return [Math.min(a, b), Math.max(a, b)]
-        })
-      let cost = 0
+      const spans = external.map((e) => {
+        const a = rows.get(e.source)!,
+          b = rows.get(e.target)!
+        return [Math.min(a, b), Math.max(a, b)]
+      })
+      let length = 0,
+        crossings = 0
       spans.forEach(([a, b], i) => {
-        cost += b - a
+        length += b - a
         for (let j = 0; j < i; j++) {
           const [c, d] = spans[j]
           if ((a < c && c < b && b < d) || (c < a && a < d && d < b))
-            cost += 4 * rows.size
+            crossings++
         }
       })
-      return cost
+      return { crossings, cost: length + crossings * 4 * rows.size }
     }
-    let best = score(stacked)
+    let best = score(stacked).cost
     for (let pass = 0; pass < stacked.length; pass++) {
       let choice: Group[] | undefined
       for (let i = 0; i < stacked.length; i++)
@@ -161,7 +211,7 @@ function orderedColumns(data: SystemArchitecture, narrow: boolean) {
           const trial = stacked.slice()
           trial[i] = stacked[j]
           trial[j] = stacked[i]
-          const cost = score(trial)
+          const { cost } = score(trial)
           if (cost < best) {
             best = cost
             choice = trial
@@ -169,6 +219,30 @@ function orderedColumns(data: SystemArchitecture, narrow: boolean) {
         }
       if (!choice) break
       stacked.splice(0, stacked.length, ...choice)
+    }
+    // A chain authored bottom-up can also be read top-down. Keep authored
+    // order on ties and never reverse a group containing a forward or cyclic link.
+    const authored = new Map(data.modules.map((m, i) => [m.id, i]))
+    const hasBackward = new Set<string>(),
+      hasForward = new Set<string>()
+    for (const { source, target } of data.dependencies) {
+      const id = owner.get(source)!
+      if (id === owner.get(target)) {
+        const direction =
+          authored.get(source)! > authored.get(target)!
+            ? hasBackward
+            : hasForward
+        direction.add(id)
+      }
+    }
+    let { crossings } = score(stacked)
+    for (const group of stacked) {
+      if (!crossings) break
+      if (!hasBackward.has(group.id) || hasForward.has(group.id)) continue
+      group.members.reverse()
+      const trial = score(stacked)
+      if (trial.crossings < crossings) crossings = trial.crossings
+      else group.members.reverse()
     }
   }
   for (const g of stacked) g.col = 0
@@ -239,7 +313,11 @@ function conflicts(one: Point[], two: Point[]) {
   return score
 }
 
-export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
+export function subsystemLayout(
+  data: SystemArchitecture,
+  narrow: boolean,
+  compact = false
+) {
   const cols = orderedColumns(data, narrow)
   const groups = cols.flat(),
     owner = new Map(
@@ -333,7 +411,23 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
     }
     return wire
   })
-  const cardWidth = narrow ? 182 : 248
+  const cardWidth = narrow ? 182 : cols.length > 2 ? (compact ? 146 : 202) : 248
+  // Adjacent cards share a centreline. A reciprocal pair straddles it, with each
+  // caption outside the pair so neither line crosses the other one's text.
+  for (const siblings of after.values()) {
+    for (const w of siblings) {
+      const side = w.source.side === "bottom" ? 1 : -1
+      const spread = siblings.length > 1 ? RECIPROCAL_PORT_GAP / 2 : 0
+      w.source.offset = w.target.offset = cardWidth / 2 + side * spread
+      // A lone caption may also use the inset between its card and the group edge.
+      const inset = siblings.length === 1 ? PAD - 4 : 0
+      const room = cardWidth / 2 - spread - LOCAL_LABEL_GAP + inset
+      if (w.width > room) {
+        w.width = room
+        w.labelLimit = room
+      }
+    }
+  }
   const cards = new Map<string, Rect>(),
     frames: GroupBox[] = []
   const obstacles: Rect[] = []
@@ -403,6 +497,24 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
   })
   right += PAD + tracks(seam(cols.length), right + PAD) + PAD
 
+  const rows = new Map(
+    data.modules.map((m) => {
+      let height = compactCardHeight(m.name, cardWidth)
+      const slots = ports.get(m.id)!
+      for (const side of ["left", "right"]) {
+        const bank = slots
+          .filter((p) => p.side === side)
+          .sort((a, b) => physicalOrder(a) - physicalOrder(b))
+        const pitch = bank.some((p) => p.type === "target") ? 27 : 16
+        height = Math.max(height, 24 + (bank.length - 1) * pitch)
+        bank.forEach((p, i) => {
+          p.offset = (i - (bank.length - 1) / 2) * pitch
+        })
+      }
+      const gap = after.get(m.id)
+      return [m.id, { height, gap: gap ? gap.length * 31 + 12 : PAD }]
+    })
+  )
   const groupGap = 48
   const rowCount = Math.max(0, ...cols.map((col) => col.length))
   for (let row = 0; row < rowCount; row++) {
@@ -416,6 +528,37 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
       )
         a.nextY = b.nextY = Math.max(a.nextY, b.nextY)
     }
+    // Modules that face their counterparts in order share row heights and gaps.
+    // A caption between two cards on one side then leaves both wires straight.
+    for (let c = 1; c < columns.length; c++) {
+      const left = columns[c - 1].groups[row],
+        right = columns[c].groups[row]
+      if (
+        !left ||
+        !right ||
+        left.members.length !== right.members.length ||
+        columns[c - 1].nextY !== columns[c].nextY
+      )
+        continue
+      const pairs = left.members.map((m, i) => [m, right.members[i]])
+      if (
+        !pairs.every(([a, b]) =>
+          ports
+            .get(a.id)!
+            .some(
+              (p) =>
+                p.edge.target.module === b.id || p.edge.source.module === b.id
+            )
+        )
+      )
+        continue
+      for (const [a, b] of pairs) {
+        const l = rows.get(a.id)!,
+          r = rows.get(b.id)!
+        l.height = r.height = Math.max(l.height, r.height)
+        l.gap = r.gap = Math.max(l.gap, r.gap)
+      }
+    }
     for (const col of columns) {
       const g = col.groups[row]
       if (!g) continue
@@ -423,37 +566,15 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
       const width = groupWidth(g)
       const headerHeight =
         Math.max(48, wrappedHeight(g.name, width - 57, "body-l") + 24) + 10
-      obstacles.push({ x, y: start, width, height: headerHeight })
-      lanes.add(start - 16)
       let y = start + headerHeight
       for (const m of g.members) {
-        const slots = ports.get(m.id)!
-        let height = compactCardHeight(m.name, cardWidth)
-        for (const side of ["left", "right"]) {
-          const row = slots
-            .filter((p) => p.side === side)
-            .sort((a, b) => physicalOrder(a) - physicalOrder(b))
-          const pitch = row.some((p) => p.type === "target") ? 27 : 16
-          height = Math.max(height, 24 + (row.length - 1) * pitch)
-          row.forEach((p, i) => {
-            p.offset = (i - (row.length - 1) / 2) * pitch
-          })
-        }
+        const { height, gap } = rows.get(m.id)!
         const card = { x: x + PAD, y, width: cardWidth, height }
         cards.set(m.id, card)
-        obstacles.push(card)
-        lanes.add(y - 8)
-        for (const p of slots) {
+        for (const p of ports.get(m.id)!) {
           if (!p.edge.local) p.offset += height / 2
-          else
-            p.offset =
-              p.edge.source.side === "bottom"
-                ? VERTICAL_PORT_INSET
-                : cardWidth - VERTICAL_PORT_INSET
         }
-        y += height
-        const gap = after.get(m.id)
-        y += gap ? gap.length * 31 + 12 : PAD
+        y += height + gap
       }
       frames.push({
         id: g.id,
@@ -464,8 +585,6 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
         height: y - start,
         headerHeight,
       })
-      bottom = Math.max(bottom, y)
-      lanes.add(y + 14)
       col.nextY = y + groupGap
     }
   }
@@ -481,6 +600,41 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
       x: card.x + (slot.side === "right" ? card.width : 0),
       y: card.y + slot.offset,
     }
+  }
+  // A provider alone in its column may slide beside its callers. The median
+  // displacement straightens one wire and minimizes total vertical travel.
+  const frameOf = new Map(frames.map((f) => [f.id, f]))
+  for (const [only, ...others] of cols) {
+    if (!only || others.length) continue
+    const callers = new Set<Group>()
+    const offsets: number[] = []
+    let alsoCalls = false
+    for (const m of only.members) {
+      for (const p of ports.get(m.id)!) {
+        const { source, target } = p.edge
+        if (owner.get(source.module) === owner.get(target.module)) continue
+        if (p.type === "source") alsoCalls = true
+        else {
+          callers.add(owner.get(source.module)!)
+          offsets.push(at(source).y - at(target).y)
+        }
+      }
+    }
+    if (alsoCalls || callers.size < 2) continue
+    offsets.sort((a, b) => a - b)
+    const shift = Math.max(0, offsets[Math.floor((offsets.length - 1) / 2)])
+    frameOf.get(only.id)!.y += shift
+    for (const m of only.members) cards.get(m.id)!.y += shift
+  }
+  for (const f of frames) {
+    obstacles.push({ ...f, height: f.headerHeight })
+    lanes.add(f.y - 16)
+    lanes.add(f.y + f.height + 14)
+    bottom = Math.max(bottom, f.y + f.height)
+  }
+  for (const card of cards.values()) {
+    obstacles.push(card)
+    lanes.add(card.y - 8)
   }
   // Avoid collinear runs from opposite sides of a gutter. A true matching pair may
   // align exactly. Distinct dependencies entering at similar heights stay distinguishable.
@@ -542,13 +696,13 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
     if (w.local) {
       const down = w.source.side === "bottom",
         siblings = after.get(down ? w.source.module : w.target.module)!
-      x = a.x + (down ? 1 : -1) * (8 + w.width / 2)
+      x = a.x + (down ? 1 : -1) * (LOCAL_LABEL_GAP + w.width / 2)
       y =
         (a.y + b.y) / 2 +
         LABEL_H / 2 +
         (siblings.indexOf(w) - (siblings.length - 1) / 2) * 31
     } else {
-      const frame = frames.find((f) => f.id === group.id)!
+      const frame = frameOf.get(group.id)!
       const inside = w.target.seam.startsWith("group-")
       const border = inside ? b.x : left ? frame.x : frame.x + frame.width
       x = border + (left ? -1 : 1) * (DOCK_GAP + w.width / 2)
@@ -725,6 +879,7 @@ export function subsystemLayout(data: SystemArchitecture, narrow: boolean) {
     targetHandle: w.target.id,
     points: paths.get(w)!,
     labelAt: centers.get(w)!,
+    labelLimit: w.labelLimit,
   }))
   // Only presentation data leaves the layout; the routing records reference each other.
   const exposed = new Map(

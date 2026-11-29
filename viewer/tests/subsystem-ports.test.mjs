@@ -12,6 +12,10 @@ const { subsystemLayout } = await server.ssrLoadModule(
   "/src/architecture/subsystems.ts"
 )
 
+const { crossingMasks } = await server.ssrLoadModule(
+  "/src/architecture/crossings.ts"
+)
+
 function system(groups, links) {
   return {
     system: { name: "Operations" },
@@ -118,7 +122,7 @@ for (const narrow of [false, true]) {
   })
 }
 
-test("desktop groups face their actual collaborators with direct two-bend routes", () => {
+test("desktop callers face both providers with direct routes", () => {
   const diagram = system(
     {
       model: ["python", "agent"],
@@ -140,13 +144,55 @@ test("desktop groups face their actual collaborators with direct two-bend routes
   const { frames, routes } = subsystemLayout(diagram, false)
   const get = (id) => frames.find((g) => g.id === id)
   assert.equal(get("model").x, get("delivery").x)
-  assert.equal(get("source").x, get("review").x)
-  assert.equal(get("model").y, get("source").y)
-  assert.equal(get("delivery").y, get("review").y)
-  assert.ok(get("source").y < get("review").y)
+  assert.ok(get("source").x < get("model").x)
+  assert.ok(get("review").x > get("model").x)
   assert.ok(get("model").y < get("delivery").y)
   assert.ok(routes.every((route) => route.points.length <= 4))
+  const straight = routes.filter((route) => route.points.length === 2)
+  assert.deepEqual(
+    straight.map(({ dependency: e }) => [e.source, e.target]),
+    [
+      ["python", "scanner"],
+      ["agent", "index"],
+      ["index", "scanner"],
+      ["agent", "impact"],
+      ["impact", "proof"],
+      ["export", "reader"],
+    ]
+  )
+  assert.equal(
+    crossingMasks(routes.map((r) => ({ id: r.id, data: r }))).size,
+    0
+  )
   separateRuns(routes)
+})
+
+test("interleaved provider rows split to opposite sides; disjoint rows keep two columns", () => {
+  const groups = {
+    archive: ["history"],
+    jobs: ["clock"],
+    api: ["open", "update", "cancel"],
+    store: ["commit"],
+  }
+  const diagram = system(groups, [
+    ["open", "history"],
+    ["cancel", "history"],
+    ["update", "commit"],
+    ["clock", "commit"],
+  ])
+  const positions = (data, narrow = false) =>
+    new Map(subsystemLayout(data, narrow).frames.map((g) => [g.id, g.x]))
+  const x = positions(diagram)
+  assert.ok(x.get("archive") < x.get("api") && x.get("api") < x.get("store"))
+  assert.equal(x.get("api"), x.get("jobs"))
+  assert.equal(new Set(positions(diagram, true).values()).size, 1)
+  const disjoint = system(groups, [
+    ["open", "history"],
+    ["update", "history"],
+    ["cancel", "commit"],
+    ["clock", "commit"],
+  ])
+  assert.equal(new Set(positions(disjoint).values()).size, 2)
 })
 
 test("a tall subsystem does not leave an empty row in the adjacent column", () => {
@@ -174,4 +220,27 @@ test("stacked groups keep a common left margin and dock labels on the right", ()
   assert.equal(ports.get("reserve")[0].side, "right")
   const target = frames.find((frame) => frame.id === "stock")
   assert.ok(labelRects.get(routes[0].dependency).x >= target.x + target.width)
+})
+
+test("a bottom-up provider chain turns downward only when this uncrosses stacked connections", () => {
+  const groups = { api: ["open", "close"], files: ["read", "verify"] }
+  const paired = [
+    ["open", "read"],
+    ["close", "verify"],
+  ]
+  const upward = ["verify", "read"]
+  const positions = (links) =>
+    subsystemLayout(system(groups, links), true).modules
+  const improved = positions([...paired, upward])
+  assert.ok(improved.get("verify").y < improved.get("read").y)
+  const alreadyNested = positions([
+    ["open", "verify"],
+    ["close", "read"],
+    upward,
+  ])
+  assert.ok(alreadyNested.get("read").y < alreadyNested.get("verify").y)
+  const bidirectional = positions([...paired, upward, ["read", "verify"]])
+  assert.ok(bidirectional.get("read").y < bidirectional.get("verify").y)
+  const unconnected = positions(paired)
+  assert.ok(unconnected.get("read").y < unconnected.get("verify").y)
 })

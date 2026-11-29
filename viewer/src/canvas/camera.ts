@@ -63,7 +63,7 @@ const READ_FLOOR = 0.66
 /** The least some steps asked for by name are framed at. */
 const STEPS_FLOOR = 0.5
 /** A walk follows its flow from this close. */
-const WALK_ZOOM = 0.85
+export const WALK_ZOOM = 0.85
 /** How far below its heading a flow can start and still bring the module name into frame. */
 const NAME_REACH = 80
 /** The glide from one place to the next. */
