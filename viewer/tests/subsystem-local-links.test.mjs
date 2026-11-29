@@ -34,7 +34,7 @@ function draw(dependencies, narrow) {
 
 for (const narrow of [false, true]) {
   const format = narrow ? "mobile" : "desktop"
-  test(`an adjacent dependency follows both card centres in either direction (${format})`, () => {
+  test(`an adjacent dependency points down along both card centres regardless of input order (${format})`, () => {
     for (const link of [
       ["intake", "status", "Read"],
       ["status", "intake", "Save"],
@@ -45,6 +45,7 @@ for (const narrow of [false, true]) {
       } = draw([link], narrow)
       const [origin, tip] = route.points
       assert.equal(route.points.length, 2)
+      assert.ok(origin.y < tip.y)
       for (const card of modules.values()) {
         assert.equal(origin.x, card.x + card.width / 2)
         assert.equal(tip.x, card.x + card.width / 2)

@@ -20,6 +20,7 @@ import { usePresence } from "@/canvas/presence"
 import { CanvasToolbar } from "@/canvas/toolbar"
 import { singleLineWidth, wrappedHeight } from "@/canvas/text-size"
 import { useGraphicalTheme } from "@/components/graphical"
+import { MapGroupCount } from "@/components/map-group"
 import { largeMotionCurve } from "@/components/graphical/lib/theme-model"
 import { motionDuration } from "@/components/graphical/lib/theme-motion"
 import { STRINGS } from "@/i18n"
@@ -51,22 +52,20 @@ const GROUP_PIGMENTS = [
   "var(--color-2)",
   "var(--color-4)",
   "var(--color-3)",
-  "var(--neutral-5)",
+  "var(--region-blue)",
 ]
 
 function SystemHeading({ data }: NodeProps<SystemNode>) {
   return (
     <div className="pointer-events-none flex h-full items-end pb-l">
-      <div className="flex w-full items-baseline justify-between gap-l border-b border-line pb-l">
+      <div className="flex w-full items-center gap-m border-b border-line pb-l">
         <h1
           data-architecture-system={data.isSystem ? "" : undefined}
           className="min-w-0 font-display text-display-xxs font-heavy [overflow-wrap:anywhere] text-ink"
         >
           {data.name}
         </h1>
-        <span className="shrink-0 text-body-s font-regular text-ink-3 tabular-nums">
-          {data.count}
-        </span>
+        <MapGroupCount count={data.count} />
       </div>
     </div>
   )
@@ -153,7 +152,6 @@ function Diagram({
     width > 0 &&
     overview.groups.length > 0 &&
     overview.width * WALK_ZOOM > paneWidth
-  const stacked = phone || fold
   const drawing = React.useMemo(
     () => (fold ? architectureDrawing(architecture, true) : overview),
     [architecture, fold, overview]
@@ -185,12 +183,12 @@ function Diagram({
   )
   // In a stacked map the heading can use the space above the dependency tracks.
   const headingRight =
-    stacked || !drawing.groups.length
+    drawing.stacked || !drawing.groups.length
       ? drawing.left + drawing.width
       : groupRight
   const titleWidth = Math.min(
     Math.max(220, headingRight - titleX),
-    stacked ? Math.max(220, width - 48) : Math.max(960, width - 72)
+    drawing.stacked ? Math.max(220, width - 48) : Math.max(960, width - 72)
   )
   const count = architecture.subsystems
     ? t.subsystemCount(architecture.subsystems.length)
@@ -198,7 +196,7 @@ function Diagram({
   const titleHeight =
     wrappedHeight(
       title,
-      titleWidth - singleLineWidth(count, "body-s") - 16,
+      titleWidth - singleLineWidth(count, "body-s") - 20, // 8px gap and 6px on each side of the count
       "display-xxs"
     ) + 40
   const bounds = React.useMemo(

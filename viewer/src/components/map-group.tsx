@@ -2,6 +2,26 @@ import type { ReactNode } from "react"
 import { Card, CardHeader } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 
+export function MapGroupCount({
+  count,
+  emphasized,
+}: {
+  count: string
+  emphasized?: boolean
+}) {
+  return (
+    <span
+      data-map-group-count=""
+      className={cn(
+        "shrink-0 corner-s px-s text-body-s font-medium tabular-nums",
+        emphasized ? "bg-ink/[0.07] text-ink-2" : "bg-ink/[0.05] text-ink-3"
+      )}
+    >
+      {count}
+    </span>
+  )
+}
+
 export function MapGroupHeading({
   title,
   count,
@@ -23,14 +43,7 @@ export function MapGroupHeading({
       >
         {title}
       </h2>
-      <span
-        className={cn(
-          "shrink-0 corner-s px-s text-body-s font-medium tabular-nums",
-          emphasized ? "bg-ink/[0.07] text-ink-2" : "bg-ink/[0.05] text-ink-3"
-        )}
-      >
-        {count}
-      </span>
+      <MapGroupCount count={count} emphasized={emphasized} />
     </>
   )
 }

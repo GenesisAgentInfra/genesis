@@ -44,12 +44,14 @@ export function DiagramLine({
   data,
   look,
   markerPrefix = "",
+  fixedLoopRadius = true,
 }: Pick<
   EdgeProps<FlowEdgeType>,
   "sourceX" | "sourceY" | "targetX" | "targetY" | "data"
 > & {
   look: LineLook
   markerPrefix?: string
+  fixedLoopRadius?: boolean
 }) {
   const back = Boolean(data?.back)
   // The layout says where the line runs; a line it gave no corners goes straight from
@@ -58,7 +60,9 @@ export function DiagramLine({
     { x: sourceX, y: sourceY },
     { x: targetX, y: targetY },
   ]
-  const path = back ? orthogonal(points, LOOP_R, true) : orthogonal(points)
+  const path = back
+    ? orthogonal(points, LOOP_R, fixedLoopRadius)
+    : orthogonal(points)
   const labelX = data?.labelAt?.x ?? (sourceX + targetX) / 2
   const labelY = data?.labelAt?.y ?? (sourceY + targetY) / 2
   const label = data?.label

@@ -174,6 +174,7 @@ function Dependency(
             uncertain: false,
           }}
           markerPrefix={MARKER_PREFIX}
+          fixedLoopRadius={false}
           look={{
             dark: activeTrace || outgoing || incoming,
             impact: activeTrace || outgoing,
@@ -181,7 +182,7 @@ function Dependency(
               ? !activeTrace
               : Boolean(selected && !outgoing && !incoming),
             away: false,
-            dashed: false,
+            dashed: Boolean(data.back),
             entering: false,
             draws: false,
             travels: false,

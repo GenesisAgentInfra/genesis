@@ -124,10 +124,27 @@ export function architectureDrawing(
     `${names.get(source)} → ${names.get(target)} · ${label}`
   if (!data.system) {
     const legacy = flatDrawing(data, describe)
-    return { ...legacy, groups: [], left: 0, top: 0 }
+    return { ...legacy, groups: [], left: 0, top: 0, stacked: false }
   }
-  const layout = subsystemLayout(data, narrow, compact)
   const keys = new Map(data.modules.map((module, i) => [module.id, `m${i}`]))
+  const returning = backEdges([...keys.keys()], data.dependencies)
+  let stacked = narrow
+  let layout = subsystemLayout(data, narrow, compact, returning)
+  // If a crowded or mutually dependent group cannot take every forward arrow
+  // from above, keep the horizontal lanes and let the reader pan the canvas.
+  if (
+    stacked &&
+    layout.routes.some(({ dependency, points }) => {
+      const tip = points.at(-1)!,
+        before = points.at(-2)!
+      return (
+        !returning.has(dependency) && (tip.x < before.x || tip.y < before.y)
+      )
+    })
+  ) {
+    stacked = false
+    layout = subsystemLayout(data, false, true, returning)
+  }
   const nodes = data.modules.map((module) => {
     const { x, y, width, height } = layout.modules.get(module.id)!
     const sources = layout.incoming.get(module.id)!
@@ -167,7 +184,13 @@ export function architectureDrawing(
       targetHandle,
       ariaLabel: describe(dependency),
       type: "dependency" as const,
-      data: { dependency, points, labelAt, labelLimit, back: false },
+      data: {
+        dependency,
+        points,
+        labelAt,
+        labelLimit,
+        back: returning.has(dependency),
+      },
     })
   )
   // Frame the ink. Track allocation leaves padding outside the outermost line,
@@ -187,6 +210,7 @@ export function architectureDrawing(
     nodes,
     edges,
     groups: layout.frames,
+    stacked,
     top: layout.top,
     left: Number.isFinite(left) ? left : 0,
     width: right > left ? right - left : layout.width,

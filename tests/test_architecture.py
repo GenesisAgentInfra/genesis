@@ -14,7 +14,6 @@ from test_map_cli import prepared, run
 from test_view import embedded
 from typer.testing import CliRunner
 
-
 PYTHON_ADDRESSES = """def deliver(address):
     return delivery_address(address)
 def delivery_address(address):

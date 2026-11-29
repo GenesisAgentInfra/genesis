@@ -1,6 +1,7 @@
 import { compactCardHeight, EDGE_LABEL_LIMIT, type Point } from "@/canvas/graph"
 import { singleLineWidth, wrappedHeight } from "@/canvas/text-size"
 import { backEdges } from "@/flow-graph"
+import { dockStackedLinks } from "./stacked-docks"
 import type {
   SystemModule,
   ModuleDependency,
@@ -54,41 +55,64 @@ const DOCK_GAP = 10
 const LOCAL_LABEL_GAP = 8
 const RECIPROCAL_PORT_GAP = 18
 
-/** Keep cyclic relations facing their real destination, while ranking the remaining DAG. */
-function orderedColumns(data: SystemArchitecture, narrow: boolean) {
+/** Rank callers before their dependencies. Only actual return edges can point back. */
+function dependencyRanks(
+  ids: string[],
+  edges: { source: string; target: string }[]
+) {
+  const back = backEdges(ids, edges)
+  const rank = new Map(ids.map((id) => [id, 0]))
+  const incoming = new Map(ids.map((id) => [id, 0]))
+  const next = new Map(ids.map((id) => [id, [] as string[]]))
+  for (const edge of edges) {
+    if (back.has(edge)) continue
+    const { source, target } = edge
+    incoming.set(target, incoming.get(target)! + 1)
+    next.get(source)!.push(target)
+  }
+  const ready = ids.filter((id) => !incoming.get(id))
+  for (let i = 0; i < ready.length; i++) {
+    const source = ready[i]
+    for (const target of next.get(source)!) {
+      rank.set(target, Math.max(rank.get(target)!, rank.get(source)! + 1))
+      incoming.set(target, incoming.get(target)! - 1)
+      if (!incoming.get(target)) ready.push(target)
+    }
+  }
+  return rank
+}
+
+function orderedColumns(
+  data: SystemArchitecture,
+  narrow: boolean,
+  returning: Set<ModuleDependency>
+) {
   const owner = new Map(data.modules.map((m) => [m.id, m.subsystem]))
-  const deps = data.dependencies
+  const ids = data.modules.map((m) => m.id)
+  const forward = data.dependencies.filter((e) => !returning.has(e))
+  const deps = forward
     .map((e) => ({
       source: owner.get(e.source)!,
       target: owner.get(e.target)!,
     }))
     .filter((e) => e.source !== e.target)
+  const rank = dependencyRanks(
+    data.subsystems.map((g) => g.id),
+    deps
+  )
+  const local = forward.filter(
+    (e) => owner.get(e.source) === owner.get(e.target)
+  )
+  const memberRank = dependencyRanks(ids, local)
   const groups = data.subsystems.map((g) => ({
     ...g,
-    col: 0,
-    members: data.modules.filter((m) => m.subsystem === g.id),
+    col: rank.get(g.id)!,
+    members: data.modules
+      .filter((m) => m.subsystem === g.id)
+      .sort((a, b) => memberRank.get(a.id)! - memberRank.get(b.id)!),
     skip: [] as Wire[],
   }))
   const byId = new Map(groups.map((g) => [g.id, g]))
-  const back = backEdges(
-    groups.map((g) => g.id),
-    deps
-  )
-  const forward = deps.filter((e) => !back.has(e))
-  const incoming = new Map(groups.map((g) => [g.id, 0]))
-  const next = new Map(groups.map((g) => [g.id, [] as string[]]))
-  for (const { source, target } of forward) {
-    incoming.set(target, incoming.get(target)! + 1)
-    next.get(source)!.push(target)
-  }
-  const queue = groups.filter((g) => !incoming.get(g.id))
-  for (let i = 0; i < queue.length; i++)
-    for (const id of next.get(queue[i].id)!) {
-      const g = byId.get(id)!
-      g.col = Math.max(g.col, queue[i].col + 1)
-      incoming.set(id, incoming.get(id)! - 1)
-      if (!incoming.get(id)) queue.push(g)
-    }
   if (!deps.length && !narrow) {
     const columns = Math.min(3, Math.ceil(Math.sqrt(groups.length)))
     groups.forEach((g, i) => {
@@ -128,121 +152,80 @@ function orderedColumns(data: SystemArchitecture, narrow: boolean) {
       col.sort((a, b) => score.get(a.id)! - score.get(b.id)!)
     }
   }
-  if (!narrow) {
-    // If two providers share a side, interleaved rows in their common caller
-    // force a crossing regardless of which provider is placed first. Move the
-    // exclusive provider across that caller and keep the shared one by its peers.
-    if (
-      !back.size &&
-      cols.length === 2 &&
-      cols[1].length === 2 &&
-      cols[0].length > 1
-    ) {
-      const callersOf = (provider: Group) => new Set(neighbors.get(provider.id))
-      const exclusive = cols[1].find((p) => callersOf(p).size === 1)
-      const shared = cols[1].find((p) => callersOf(p).size === cols[0].length)
-      if (exclusive && shared) {
-        const commonCaller = neighbors.get(exclusive.id)![0]
-        const row = new Map(commonCaller.members.map((m, i) => [m.id, i]))
-        const reaches = (provider: Group) => {
-          let first = Infinity,
-            last = -Infinity
-          for (const { source, target } of data.dependencies) {
-            const i = row.get(source)
-            if (i !== undefined && owner.get(target) === provider.id) {
-              first = Math.min(first, i)
-              last = Math.max(last, i)
-            }
-          }
-          return { first, last }
-        }
-        const a = reaches(exclusive),
-          b = reaches(shared)
-        if (a.first < b.last && b.first < a.last) {
-          const callers = [
-            commonCaller,
-            ...cols[0].filter((g) => g !== commonCaller),
-          ]
-          const split = [[exclusive], callers, [shared]]
-          split.forEach((column, c) =>
-            column.forEach((g) => {
-              g.col = c
-            })
-          )
-          return split
-        }
-      }
-    }
-    return cols
+  // Independent modules face their providers in the order those providers are
+  // drawn. Local dependency order takes precedence in every subsystem.
+  const targets = new Map(data.modules.map((m) => [m.id, [] as string[]]))
+  for (const { source, target } of data.dependencies) {
+    if (owner.get(source) !== owner.get(target))
+      targets.get(source)!.push(target)
   }
+  const row = new Map<string, number>()
+  for (const column of [...cols].reverse()) {
+    let firstRow = 0
+    for (const group of column) {
+      const score = new Map(
+        group.members.map((m, i) => {
+          const peers = targets.get(m.id)!.filter((id) => row.has(id))
+          return [
+            m.id,
+            peers.length
+              ? peers.reduce((sum, id) => sum + row.get(id)!, 0) / peers.length
+              : firstRow + i,
+          ]
+        })
+      )
+      group.members.sort(
+        (a, b) =>
+          memberRank.get(a.id)! - memberRank.get(b.id)! ||
+          score.get(a.id)! - score.get(b.id)!
+      )
+      for (const m of group.members) row.set(m.id, firstRow++)
+      firstRow++
+    }
+  }
+  if (!narrow) return cols
   const stacked = cols.flat()
-  // In one column, interleaved dependency intervals must cross. Put related
-  // subsystems alongside each other before assigning their individual tracks.
-  if (stacked.length <= 20 && deps.length <= 100) {
-    const external = data.dependencies.filter(
+  // Interleaved intervals must cross in the single gutter. Independent groups
+  // can trade places to shorten the wires, without moving a provider ahead of a caller.
+  if (stacked.length <= 16 && deps.length <= 80) {
+    const across = data.dependencies.filter(
       (e) => owner.get(e.source) !== owner.get(e.target)
     )
-    const score = (order: Group[]) => {
-      const rows = new Map(
-        order.flatMap((group) => group.members).map((m, i) => [m.id, i])
+    const cost = (order: Group[]) => {
+      const index = new Map(
+        order.flatMap((g) => g.members).map((m, i) => [m.id, i])
       )
-      const spans = external.map((e) => {
-        const a = rows.get(e.source)!,
-          b = rows.get(e.target)!
+      const spans = across.map((e) => {
+        const a = index.get(e.source)!,
+          b = index.get(e.target)!
         return [Math.min(a, b), Math.max(a, b)]
       })
-      let length = 0,
-        crossings = 0
-      spans.forEach(([a, b], i) => {
-        length += b - a
+      let score = 0
+      for (const [i, [a, b]] of spans.entries()) {
+        score += b - a
         for (let j = 0; j < i; j++) {
           const [c, d] = spans[j]
           if ((a < c && c < b && b < d) || (c < a && a < d && d < b))
-            crossings++
+            score += index.size * 4
         }
-      })
-      return { crossings, cost: length + crossings * 4 * rows.size }
+      }
+      return score
     }
-    let best = score(stacked).cost
+    let best = cost(stacked)
     for (let pass = 0; pass < stacked.length; pass++) {
       let choice: Group[] | undefined
-      for (let i = 0; i < stacked.length; i++)
-        for (let j = i + 1; j < stacked.length; j++) {
-          const trial = stacked.slice()
-          trial[i] = stacked[j]
-          trial[j] = stacked[i]
-          const { cost } = score(trial)
-          if (cost < best) {
-            best = cost
-            choice = trial
-          }
+      for (let i = stacked.length - 1; i > 0; i--) {
+        if (neighbors.get(stacked[i].id)!.includes(stacked[i - 1])) continue
+        const trial = stacked.slice()
+        ;[trial[i - 1], trial[i]] = [trial[i], trial[i - 1]]
+        const next = cost(trial)
+        if (next < best) {
+          best = next
+          choice = trial
         }
+      }
       if (!choice) break
       stacked.splice(0, stacked.length, ...choice)
-    }
-    // A chain authored bottom-up can also be read top-down. Keep authored
-    // order on ties and never reverse a group containing a forward or cyclic link.
-    const authored = new Map(data.modules.map((m, i) => [m.id, i]))
-    const hasBackward = new Set<string>(),
-      hasForward = new Set<string>()
-    for (const { source, target } of data.dependencies) {
-      const id = owner.get(source)!
-      if (id === owner.get(target)) {
-        const direction =
-          authored.get(source)! > authored.get(target)!
-            ? hasBackward
-            : hasForward
-        direction.add(id)
-      }
-    }
-    let { crossings } = score(stacked)
-    for (const group of stacked) {
-      if (!crossings) break
-      if (!hasBackward.has(group.id) || hasForward.has(group.id)) continue
-      group.members.reverse()
-      const trial = score(stacked)
-      if (trial.crossings < crossings) crossings = trial.crossings
-      else group.members.reverse()
     }
   }
   for (const g of stacked) g.col = 0
@@ -316,9 +299,13 @@ function conflicts(one: Point[], two: Point[]) {
 export function subsystemLayout(
   data: SystemArchitecture,
   narrow: boolean,
-  compact = false
+  compact = false,
+  returning = backEdges(
+    data.modules.map((m) => m.id),
+    data.dependencies
+  )
 ) {
-  const cols = orderedColumns(data, narrow)
+  const cols = orderedColumns(data, narrow, returning)
   const groups = cols.flat(),
     owner = new Map(
       groups.flatMap((g) => g.members.map((m) => [m.id, g] as const))
@@ -353,14 +340,14 @@ export function subsystemLayout(
       ? delta > 0
         ? "bottom"
         : "top"
-      : narrow || internal || a.col < b.col
+      : !internal
         ? "right"
         : "left"
     const targetSide = local
       ? delta > 0
         ? "top"
         : "bottom"
-      : narrow || internal || a.col > b.col
+      : !internal && narrow
         ? "right"
         : "left"
     const sourceSeam = internal
@@ -482,16 +469,7 @@ export function subsystemLayout(
     right += (narrow && c === 0 ? 0 : PAD) + tracks(seam(c), right + PAD) + PAD
     const x = right + sideLabels[c].left
     for (const g of groups)
-      if (g.skip.length)
-        tracks(
-          `group-${g.id}`,
-          x +
-            PAD +
-            cardWidth +
-            DOCK_GAP +
-            Math.max(...g.skip.map((w) => w.width)) +
-            TRACK_GAP
-        )
+      if (g.skip.length) tracks(`group-${g.id}`, x + PAD + TRACK_GAP)
     right = x + Math.max(0, ...groups.map(groupWidth)) + sideLabels[c].right
     return { x, groups, nextY: 0 }
   })
@@ -564,12 +542,13 @@ export function subsystemLayout(
       if (!g) continue
       const { x, nextY: start } = col
       const width = groupWidth(g)
+      const cardX = x + PAD + innerWidth(g)
       const headerHeight =
         Math.max(48, wrappedHeight(g.name, width - 57, "body-l") + 24) + 10
       let y = start + headerHeight
       for (const m of g.members) {
         const { height, gap } = rows.get(m.id)!
-        const card = { x: x + PAD, y, width: cardWidth, height }
+        const card = { x: cardX, y, width: cardWidth, height }
         cards.set(m.id, card)
         for (const p of ports.get(m.id)!) {
           if (!p.edge.local) p.offset += height / 2
@@ -604,6 +583,10 @@ export function subsystemLayout(
   // A provider alone in its column may slide beside its callers. The median
   // displacement straightens one wire and minimizes total vertical travel.
   const frameOf = new Map(frames.map((f) => [f.id, f]))
+  const moveDown = (group: Group, by: number) => {
+    frameOf.get(group.id)!.y += by
+    for (const m of group.members) cards.get(m.id)!.y += by
+  }
   for (const [only, ...others] of cols) {
     if (!only || others.length) continue
     const callers = new Set<Group>()
@@ -623,8 +606,24 @@ export function subsystemLayout(
     if (alsoCalls || callers.size < 2) continue
     offsets.sort((a, b) => a - b)
     const shift = Math.max(0, offsets[Math.floor((offsets.length - 1) / 2)])
-    frameOf.get(only.id)!.y += shift
-    for (const m of only.members) cards.get(m.id)!.y += shift
+    moveDown(only, shift)
+  }
+  // A lower branch with a single exit can meet its provider on the same row.
+  // It may only consume the empty space below its own column.
+  for (const column of cols) {
+    if (column.length < 2) continue
+    const last = column.at(-1)!
+    const links = last.members
+      .flatMap((m) => ports.get(m.id)!)
+      .filter(
+        ({ edge }) =>
+          owner.get(edge.source.module) !== owner.get(edge.target.module)
+      )
+    if (links.length !== 1 || links[0].type !== "source") continue
+    const { source, target } = links[0].edge
+    if (owner.get(target.module)!.col !== last.col + 1) continue
+    const delta = at(target).y - at(source).y
+    if (delta > 0 && delta <= groupGap) moveDown(last, delta)
   }
   for (const f of frames) {
     obstacles.push({ ...f, height: f.headerHeight })
@@ -672,7 +671,7 @@ export function subsystemLayout(
         const match = occupied.find(
           (o) =>
             o.wire === v.wire &&
-            Math.abs(o.y - y) <= 4 &&
+            Math.abs(o.y - y) <= 12 &&
             fits(o.y) &&
             clear(o.y) >= 6
         )
@@ -838,7 +837,13 @@ export function subsystemLayout(
         g.id !== owner.get(w.source.module)!.id &&
         g.id !== owner.get(w.target.module)!.id
     )
-    const lanesToTry = new Set([a.y, b.y, ...lanes, top - 24, bottom + 24])
+    // Subsystems can refer to one another without a module-level cycle.
+    // Reach an earlier column below the drawing and still enter its left face.
+    const earlier =
+      owner.get(w.target.module)!.col <= owner.get(w.source.module)!.col
+    const lanesToTry = earlier
+      ? [bottom + 24]
+      : new Set([a.y, b.y, ...lanes, top - 24, bottom + 24])
     let best: Point[] | undefined,
       bestCost = Infinity
     for (const y of lanesToTry) {
@@ -893,6 +898,8 @@ export function subsystemLayout(
       })),
     ])
   )
+  if (narrow)
+    bottom += dockStackedLinks(cards, frames, exposed, routes, labelRects)
   return {
     frames,
     modules: cards,

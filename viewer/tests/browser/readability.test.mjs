@@ -316,6 +316,12 @@ for (const viewport of [
       await drawing.locator("[data-architecture-system]").innerText(),
       "Order service"
     )
+    const title = await drawing
+      .locator("[data-architecture-system]")
+      .boundingBox()
+    const count = await drawing.locator("[data-map-group-count]").boundingBox()
+    const gap = count.x - (title.x + title.width)
+    assert.ok(gap > 0 && gap <= 10, "the subsystem count sits beside the title")
     for (const { id, name } of payload.architecture.subsystems) {
       const group = drawing.locator(`[data-architecture-subsystem="${id}"]`)
       assert.ok((await group.innerText()).includes(name))
@@ -460,7 +466,51 @@ test("a split pane frames the entire subsystem diagram across viewport widths", 
       },
       { width, groups: architecture.subsystems.length }
     )
+    await page.waitForFunction(
+      (expected) =>
+        document.querySelectorAll("[data-source-module] path.map-edge")
+          .length === expected,
+      architecture.dependencies.length
+    )
+    const directions = await page
+      .locator("[data-source-module] path.map-edge")
+      .evaluateAll((paths) =>
+        paths.map((path) => {
+          const n = path.getTotalLength()
+          const tip = path.getPointAtLength(n)
+          const last = path.getPointAtLength(n - 1)
+          return tip.x > last.x + 0.9 || tip.y > last.y + 0.9
+        })
+      )
+    assert.equal(directions.length, architecture.dependencies.length)
+    assert.ok(
+      directions.every(Boolean),
+      `forward arrows point right or down at ${width}px`
+    )
   }
+})
+
+test("a return dependency keeps its direction and uses the business map's dashed stroke", async (t) => {
+  const payload = await loadSample("map")
+  payload.architecture = architectureSample()
+  const page = await openExport(t, payload, { width: 1024, height: 768 })
+  await page.locator('[data-view="architecture"]').click()
+  const edge = (from, to) =>
+    page.locator(
+      `[data-source-module="${from}"][data-target-module="${to}"] path.map-edge`
+    )
+  const outward = edge("api", "store"),
+    returning = edge("store", "api")
+  await returning.waitFor({ state: "attached" })
+  assert.equal(
+    await outward.evaluate((p) => getComputedStyle(p).strokeDasharray),
+    "none"
+  )
+  assert.notEqual(
+    await returning.evaluate((p) => getComputedStyle(p).strokeDasharray),
+    "none"
+  )
+  assert.ok(await returning.getAttribute("marker-end"))
 })
 
 test("each dependency has distinct endpoints and can be traced individually", async (t) => {
