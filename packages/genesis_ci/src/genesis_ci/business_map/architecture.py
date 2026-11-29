@@ -3,7 +3,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from genesis_contracts.architecture import Architecture, CitedLocation, QuotedLocation
+from genesis_contracts.architecture import (
+    Architecture,
+    ArchitectureDocument,
+    PublishedArchitecture,
+    QuotedLocation,
+)
 from genesis_contracts.map_tasks import EvidenceCite
 from genesis_contracts.models import EvidenceRef, ReferenceRange
 
@@ -38,23 +43,19 @@ def save_architecture(workspace, raw) -> dict:
         staged = Path(folder) / ARCHITECTURE_FILE
         write_json(staged, result)
         staged.replace(workspace.root / ARCHITECTURE_FILE)
-    return {
-        "status": "accepted",
-        "modules": len(submission.modules),
-        "dependencies": len(submission.dependencies),
-    }
+    return {"status": "accepted", **submission.counts()}
 
 
-def stored_architecture(root: Path) -> Architecture[CitedLocation] | None:
+def stored_architecture(root: Path) -> PublishedArchitecture | None:
     path = root / ARCHITECTURE_FILE
     if not path.is_file():
         return None
-    return Architecture[CitedLocation].model_validate_json(path.read_bytes())
+    return ArchitectureDocument.model_validate_json(path.read_bytes()).root
 
 
 def load_architecture(
     root: Path, source: FrozenSourceSnapshot
-) -> tuple[Architecture[CitedLocation] | None, tuple[EvidenceRef, ...]]:
+) -> tuple[PublishedArchitecture | None, tuple[EvidenceRef, ...]]:
     architecture = stored_architecture(root)
     if architecture is None:
         return None, ()

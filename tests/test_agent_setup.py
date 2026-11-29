@@ -184,7 +184,12 @@ def test_bundled_skill_examples_match_the_contracts_and_the_cli(user_home, sourc
         input=architecture,
     )
     assert submitted.exit_code == 0, submitted.output
-    assert json.loads(submitted.stdout) == {"status": "accepted", "modules": 2, "dependencies": 1}
+    assert json.loads(submitted.stdout) == {
+        "status": "accepted",
+        "subsystems": 2,
+        "modules": 3,
+        "dependencies": 2,
+    }
     commands = set(re.findall(r"genesis map ([a-z]+)", text))
 
     def help_of(*command):

@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from importlib.resources import files
 
-from genesis_contracts.architecture import Architecture, CitedLocation
+from genesis_contracts.architecture import PublishedArchitecture
 from genesis_contracts.business_map import BusinessMap
 from genesis_contracts.change_report import ChangeReport
 from genesis_contracts.evidence_bundle import EvidenceBundle
@@ -35,7 +35,7 @@ def view_payload(
     report: ChangeReport | None = None,
     *,
     source_links: dict[str, dict] | None = None,
-    architecture: Architecture[CitedLocation] | None = None,
+    architecture: PublishedArchitecture | None = None,
 ) -> dict:
     """What the viewer reads: the map, the change report and any source excerpts.
 
@@ -81,7 +81,7 @@ def render_view(
     report: ChangeReport | None = None,
     *,
     source_links: dict[str, dict] | None = None,
-    architecture: Architecture[CitedLocation] | None = None,
+    architecture: PublishedArchitecture | None = None,
 ) -> str:
     template = viewer_template()
     if template.count(DATA_SLOT) != 1:

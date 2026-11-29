@@ -20,8 +20,7 @@ import { wrappedHeight } from "@/canvas/text-size"
 import { useGraphicalTheme } from "@/components/graphical"
 import { largeMotionCurve } from "@/components/graphical/lib/theme-model"
 import { motionDuration } from "@/components/graphical/lib/theme-motion"
-import { MapGroupHeading, MapGroupSurface } from "@/components/map-group"
-import { CardTitle } from "@/components/ui/card"
+import { MapGroupSurface } from "@/components/map-group"
 import { STRINGS } from "@/i18n"
 import type { Model } from "@/model"
 import type { CodeArchitecture } from "@/types"
@@ -29,32 +28,54 @@ import { ModuleDetails } from "./details"
 import { architectureDrawing } from "./drawing"
 import { DependencyMarkers, EDGES, NODES, Pick } from "./nodes"
 
+type SystemNode = Node<
+  { name: string; count: string; isSystem: boolean },
+  "systemHeading"
+>
 type GroupNode = Node<
-  { title: string; count: string; legend: string; headHeight: number },
+  { id: string; name: string; headerHeight: number; moduleIds: string[] },
   "architectureGroup"
 >
-const TITLE_HEIGHT = 46
 
-function Group({ data }: NodeProps<GroupNode>) {
+function SystemHeading({ data }: NodeProps<SystemNode>) {
   return (
-    <div className="pointer-events-none flex h-full w-full flex-col">
-      <div
-        className="flex shrink-0 items-end gap-m pb-m"
-        style={{ height: TITLE_HEIGHT }}
+    <div className="pointer-events-none flex h-full flex-wrap content-end items-center gap-x-m gap-y-xs pb-m">
+      <h1
+        data-architecture-system={data.isSystem ? "" : undefined}
+        className="font-display text-body-xl font-heavy [overflow-wrap:anywhere] text-ink"
       >
-        <MapGroupHeading title={data.title} count={data.count} />
-      </div>
-      <div className="min-h-0 flex-1">
-        <MapGroupSurface height={data.headHeight}>
-          <CardTitle className="min-w-0 text-body-m font-medium [overflow-wrap:anywhere] text-ink">
-            {data.legend}
-          </CardTitle>
-        </MapGroupSurface>
-      </div>
+        {data.name}
+      </h1>
+      <span className="shrink-0 corner-s bg-ink/[0.05] px-s text-body-s font-medium text-ink-3 tabular-nums">
+        {data.count}
+      </span>
     </div>
   )
 }
-const TYPES = { ...NODES, architectureGroup: Group }
+
+function Group({ data }: NodeProps<GroupNode>) {
+  return (
+    <div
+      data-architecture-subsystem={data.id}
+      role="group"
+      aria-label={data.name}
+      aria-owns={data.moduleIds.join(" ")}
+      className="pointer-events-none h-full w-full rounded-3xl ring-1 ring-line"
+    >
+      <MapGroupSurface height={data.headerHeight}>
+        <h2 className="text-body-m font-medium [overflow-wrap:anywhere] text-ink">
+          {data.name}
+        </h2>
+      </MapGroupSurface>
+    </div>
+  )
+}
+
+const TYPES = {
+  ...NODES,
+  systemHeading: SystemHeading,
+  architectureGroup: Group,
+}
 
 function Diagram({
   architecture,
@@ -79,39 +100,66 @@ function Diagram({
   const module = architecture.modules.find((m) => m.id === selected)
   const panel = usePresence(module, motion > 0)
   const drawing = React.useMemo(
-    () => architectureDrawing(architecture),
-    [architecture]
+    () => architectureDrawing(architecture, narrow),
+    [architecture, narrow]
   )
-  const group = React.useMemo((): GroupNode & {
-    width: number
-    height: number
-  } => {
-    const w = Math.max(280, drawing.width)
-    const headHeight = Math.max(
-      48,
-      wrappedHeight(t.architectureLegend, w - 48) + 22
-    )
-    const top = TITLE_HEIGHT + headHeight
-    return {
-      id: "architecture-group",
-      type: "architectureGroup",
-      position: { x: 0, y: -top },
-      width: w,
-      height: drawing.height + top,
-      zIndex: -1,
-      style: { pointerEvents: "none" },
+  const title = architecture.system?.name ?? t.moduleDependencies
+  const titleX = drawing.groups[0]?.x ?? 6
+  const titleWidth = Math.min(
+    Math.max(200, drawing.width - titleX),
+    narrow ? 310 : 840
+  )
+  const titleHeight = wrappedHeight(title, titleWidth - 90, "body-xl") + 36
+  const bounds = React.useMemo(
+    () => ({
+      x: 0,
+      y: drawing.top - titleHeight,
+      width: Math.max(titleX + titleWidth, drawing.width),
+      height: drawing.height + titleHeight,
+    }),
+    [drawing, titleHeight, titleWidth, titleX]
+  )
+  const nodes = React.useMemo(() => {
+    const titleNode: SystemNode = {
+      id: "system-heading",
+      type: "systemHeading",
+      position: {
+        x: titleX,
+        y: bounds.y,
+      },
+      width: titleWidth,
+      height: titleHeight,
+      draggable: false,
       selectable: false,
       focusable: false,
-      draggable: false,
       data: {
-        title: t.moduleDependencies,
-        count: t.codeModuleCount(architecture.modules.length),
-        legend: t.architectureLegend,
-        headHeight,
+        name: title,
+        count: architecture.subsystems
+          ? t.subsystemCount(architecture.subsystems.length)
+          : t.codeModuleCount(architecture.modules.length),
+        isSystem: !!architecture.system,
       },
     }
-  }, [architecture.modules.length, drawing, t])
-  const nodes = React.useMemo(() => [group, ...drawing.nodes], [drawing, group])
+    const groups: GroupNode[] = drawing.groups.map((group, index) => ({
+      id: `subsystem-${index}`,
+      type: "architectureGroup",
+      position: { x: group.x, y: group.y },
+      width: group.width,
+      height: group.height,
+      zIndex: -1,
+      style: { pointerEvents: "none" },
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      data: {
+        ...group,
+        moduleIds: drawing.nodes
+          .filter((n) => n.data.module.subsystem === group.id)
+          .map((n) => `architecture-card-${n.id}`),
+      },
+    }))
+    return [titleNode, ...groups, ...drawing.nodes]
+  }, [architecture, drawing, title, titleWidth, titleHeight, titleX, bounds, t])
   const screen = React.useMemo(
     () => ({ width, height, headline: 0, narrow }),
     [width, height, narrow]
@@ -122,7 +170,7 @@ function Diagram({
       if (!width || !height) return
       const anchor = drawing.nodes.find((n) => n.data.module.id === selected)
       const view = overviewViewport(
-        { ...group.position, width: group.width, height: group.height },
+        bounds,
         { screen, panel: Boolean(anchor) },
         anchor && {
           ...anchor.position,
@@ -133,7 +181,7 @@ function Diagram({
       )
       void flow.setViewport(view)
     },
-    [drawing, flow, group, screen, width, height, selected]
+    [drawing, flow, bounds, screen, width, height, selected]
   )
   React.useLayoutEffect(() => {
     framed(false)
@@ -208,11 +256,8 @@ function Diagram({
           module={panel.shown}
           leaving={panel.leaving}
           onExited={panel.done}
-          architecture={architecture}
-          model={model}
           t={t}
           close={close}
-          select={select}
         />
       )}
     </div>

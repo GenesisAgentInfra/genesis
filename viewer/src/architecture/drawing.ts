@@ -7,9 +7,10 @@ import {
 } from "@/canvas/graph"
 import { backEdges } from "@/flow-graph"
 import type { CodeArchitecture } from "@/types"
+import { subsystemLayout } from "./subsystems"
 
 /** Use the same lanes, ports, label placements and return paths as business steps. */
-export function architectureDrawing(data: CodeArchitecture, span = 1280) {
+function flatDrawing(data: CodeArchitecture, span = 1280) {
   const keys = new Map(data.modules.map((module, i) => [module.id, `m${i}`]))
   const neighbors = new Map(
     data.modules.map((module) => [module.id, new Set<string>()])
@@ -49,6 +50,7 @@ export function architectureDrawing(data: CodeArchitecture, span = 1280) {
     position: { x: 0, y: 0 },
     data: {
       module,
+      ports: [] as string[],
       neighbors: neighbors.get(module.id)!,
       hasIn: inputs.has(module.id),
       hasOut: outputs.has(module.id),
@@ -95,6 +97,63 @@ export function architectureDrawing(data: CodeArchitecture, span = 1280) {
     edges,
     width: dx + Math.max(w, ...corners.map((p) => p.x)) + 16,
     height: h + dy + 16,
+  }
+}
+
+export function architectureDrawing(data: CodeArchitecture, narrow = false) {
+  if (!data.system) {
+    const legacy = flatDrawing(data)
+    return { ...legacy, groups: [], top: 0 }
+  }
+  const layout = subsystemLayout(data, narrow)
+  const keys = new Map(data.modules.map((module, i) => [module.id, `m${i}`]))
+  const ports = new Map(data.modules.map((m) => [m.id, new Set<string>()]))
+  for (const edge of layout.routes) {
+    ports.get(edge.dependency.source)!.add(edge.sourceHandle)
+    ports.get(edge.dependency.target)!.add(edge.targetHandle)
+  }
+  const nodes = data.modules.map((module) => {
+    const { x, y, width, height } = layout.modules.get(module.id)!
+    const sources = layout.incoming.get(module.id)!
+    const targets = layout.outgoing.get(module.id)!
+    return {
+      id: keys.get(module.id)!,
+      type: "codeModule" as const,
+      position: { x, y },
+      width,
+      height,
+      data: {
+        module,
+        neighbors: new Set([
+          ...sources.map((e) => e.source),
+          ...targets.map((e) => e.target),
+        ]),
+        hasIn: ports.get(module.id)!.has("in"),
+        hasOut: ports.get(module.id)!.has("out"),
+        ports: [...ports.get(module.id)!],
+        width,
+        slot: height,
+      },
+    }
+  })
+  const edges = layout.routes.map(
+    ({ id, dependency, points, labelAt, sourceHandle, targetHandle }) => ({
+      id,
+      source: keys.get(dependency.source)!,
+      target: keys.get(dependency.target)!,
+      sourceHandle,
+      targetHandle,
+      type: "dependency" as const,
+      data: { dependency, points, labelAt, back: false },
+    })
+  )
+  return {
+    nodes,
+    edges,
+    groups: layout.frames,
+    top: layout.top,
+    width: layout.width,
+    height: layout.bottom - layout.top,
   }
 }
 

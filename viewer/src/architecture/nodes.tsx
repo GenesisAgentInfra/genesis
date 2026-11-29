@@ -5,6 +5,7 @@ import { DiagramLine, DiagramMarkers } from "@/canvas/flow-edge"
 import { CompactNodeTitle, NodeCard } from "@/canvas/node-card"
 import { KindTile } from "@/canvas/step-node"
 import { cn } from "@/lib/utils"
+import { VERTICAL_PORT_INSET } from "./subsystems"
 import type { DependencyEdge, ModuleNode } from "./drawing"
 
 export const Pick = React.createContext<{
@@ -27,19 +28,12 @@ export function ModuleTile({
   )
 }
 
-function ModuleCard({ data }: NodeProps<ModuleNode>) {
+function ModuleCard({ id, data }: NodeProps<ModuleNode>) {
   const { selected, select } = React.useContext(Pick)
   const { module, neighbors, hasIn, hasOut, width, slot } = data
   const picked = module.id === selected
   const related = neighbors.has(selected)
   const quiet = Boolean(selected && !picked && !related)
-  const anchor = module.evidence[0]
-  const title = [
-    module.responsibility,
-    anchor && `${anchor.path}:${anchor.start_line}`,
-  ]
-    .filter(Boolean)
-    .join("\n")
   return (
     <div
       className="map-step"
@@ -54,13 +48,15 @@ function ModuleCard({ data }: NodeProps<ModuleNode>) {
       <NodeCard
         compact
         quiet={quiet}
+        id={`architecture-card-${id}`}
         data-architecture-module={module.id}
+        data-subsystem={module.subsystem}
         role="button"
         tabIndex={0}
         aria-pressed={picked}
         aria-label={module.name}
         aria-description={module.responsibility}
-        title={title}
+        title={module.responsibility}
         onClick={() => select(module.id)}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -74,6 +70,25 @@ function ModuleCard({ data }: NodeProps<ModuleNode>) {
           picked && "ring-select"
         )}
       >
+        {data.ports
+          .filter((port) => port.includes("-"))
+          .map((port) => {
+            const downward = port === "out-bottom" || port === "in-top"
+            return (
+              <Handle
+                key={port}
+                id={port}
+                type={port.startsWith("out") ? "source" : "target"}
+                position={port.endsWith("top") ? Position.Top : Position.Bottom}
+                isConnectable={false}
+                style={{
+                  left: downward
+                    ? VERTICAL_PORT_INSET
+                    : width - VERTICAL_PORT_INSET,
+                }}
+              />
+            )
+          })}
         {hasIn && (
           <Handle
             type="target"

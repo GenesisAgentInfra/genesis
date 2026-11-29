@@ -236,29 +236,59 @@ function architectureSample() {
     end_line: 5,
   }
   const modules = [
-    ["api", "Order API", "Accepts orders and reports their state."],
-    ["store", "Order store", "Keeps orders available across requests."],
-    ["config", "Settings", "Supplies service configuration."],
-  ].map(([id, name, responsibility]) => ({
+    [
+      "api",
+      "Order API",
+      "orders",
+      "Accepts new orders.",
+      "Order details and a customer ID.",
+      "An accepted order with a tracking ID.",
+    ],
+    [
+      "store",
+      "Order store",
+      "records",
+      "Keeps orders available across requests.",
+      "An order record or its tracking ID.",
+      "A saved record or the matching order.",
+    ],
+    [
+      "config",
+      "Settings",
+      "records",
+      "Resolves storage settings.",
+      "A deployment environment.",
+      "The active storage configuration.",
+    ],
+  ].map(([id, name, subsystem, responsibility, input, outcome]) => ({
     id,
     name,
+    subsystem,
     responsibility,
-    interface: "Read and save an order by ID.",
-    implementation: "Translates order changes into storage operations.",
+    input,
+    outcome,
     evidence: [cite],
   }))
   const dependencies = [
     { source: "api", target: "store", label: "Saves an order" },
     { source: "store", target: "api", label: "Notifies the caller" },
   ].map((edge) => ({ ...edge, evidence: [cite] }))
-  return { modules, dependencies }
+  return {
+    system: { name: "Order service" },
+    subsystems: [
+      { id: "orders", name: "Order intake" },
+      { id: "records", name: "Record keeping" },
+    ],
+    modules,
+    dependencies,
+  }
 }
 
 for (const viewport of [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
 ]) {
-  test(`the offline architecture has labeled directions, navigable evidence and a business view at ${viewport.width}px`, async (t) => {
+  test(`the offline overview groups all modules and opens only their public contract at ${viewport.width}px`, async (t) => {
     const payload = await loadSample("map")
     payload.architecture = architectureSample()
     payload.excerpts["module-cite"] = "def save(order):"
@@ -278,6 +308,31 @@ for (const viewport of [
     const card = drawing.locator('[data-architecture-module="api"]')
     await card.waitFor()
     assert.equal(await drawing.locator("[data-architecture-module]").count(), 3)
+    assert.equal(
+      await drawing.locator("[data-architecture-system]").innerText(),
+      "Order service"
+    )
+    for (const { id, name } of payload.architecture.subsystems) {
+      const group = drawing.locator(`[data-architecture-subsystem="${id}"]`)
+      assert.ok((await group.innerText()).includes(name))
+      const members = payload.architecture.modules.filter(
+        (module) => module.subsystem === id
+      )
+      assert.deepEqual(
+        (
+          await drawing
+            .locator(`[data-architecture-module][data-subsystem="${id}"]`)
+            .allTextContents()
+        ).sort(),
+        members.map((module) => module.name).sort()
+      )
+    }
+    assert.equal(
+      await drawing
+        .getByText(/Source-based interpretation|Arrows point to/)
+        .count(),
+      0
+    )
     await drawing.locator("[data-dependency-label]").first().waitFor()
     assert.deepEqual(
       (
@@ -296,30 +351,17 @@ for (const viewport of [
       await panel.getByRole("heading", { name: "Order API" }).count(),
       1
     )
-    assert.ok(
-      await panel.getByText("Read and save an order by ID.").isVisible()
+    assert.deepEqual(
+      await panel.getByRole("heading", { level: 3 }).allTextContents(),
+      ["职责", "输入", "结果"]
     )
-    assert.ok(
-      await panel
-        .getByText("Translates order changes into storage operations.")
-        .isVisible()
-    )
-    assert.equal(
-      await panel
-        .getByRole("link", { name: "src/store.py:2–5" })
-        .first()
-        .getAttribute("href"),
-      payload.source_links["module-cite"].url
-    )
-    assert.ok(await panel.getByText("def save(order):").last().isVisible())
-    const relation = panel.locator("details").first()
-    assert.equal(await relation.getAttribute("open"), null)
-    await relation.locator("summary").click()
-    assert.ok(await relation.getByText("def save(order):").isVisible())
-    await panel.getByRole("button", { name: "Order store" }).first().click()
-    assert.ok(
-      await panel.getByRole("heading", { name: "Order store" }).isVisible()
-    )
+    assert.deepEqual(await panel.locator("section p").allTextContents(), [
+      "Accepts new orders.",
+      "Order details and a customer ID.",
+      "An accepted order with a tracking ID.",
+    ])
+    assert.equal(await panel.locator("a, details, pre").count(), 0)
+    assert.deepEqual(await panel.getByRole("button").allTextContents(), [""])
     await page.keyboard.press("Escape")
     assert.equal(await panel.count(), 0)
     await business.click()
@@ -331,6 +373,32 @@ for (const viewport of [
     assert.equal(await architecture.getAttribute("aria-selected"), "true")
   })
 }
+
+test("a saved flat map keeps its original interface", async (t) => {
+  const payload = await loadSample("map")
+  const { modules, dependencies } = architectureSample()
+  payload.architecture = {
+    modules: modules.map(({ id, name, responsibility, evidence }) => ({
+      id,
+      name,
+      responsibility,
+      evidence,
+      interface: "Open an order by its identifier.",
+      implementation: "Reads the order table.",
+    })),
+    dependencies,
+  }
+  const page = await openExport(t, payload, { width: 1440, height: 900 })
+  await page.locator('[data-view="architecture"]').click()
+  await page.locator('[data-architecture-module="api"]').click()
+  assert.equal(await page.locator("[data-architecture-subsystem]").count(), 0)
+  const panel = page.locator("[data-architecture-details]")
+  assert.deepEqual(await panel.locator("section p").allTextContents(), [
+    "Accepts new orders.",
+    "Open an order by its identifier.",
+  ])
+  assert.equal(await panel.getByText("Reads the order table.").count(), 0)
+})
 
 test("an architecture-only export opens the diagram and uses its language", async (t) => {
   const payload = await loadSample("empty")
@@ -345,6 +413,8 @@ test("an architecture-only export opens the diagram and uses its language", asyn
       responsibility: "保存订单并按标识读取订单记录。",
     },
   ]
+  payload.architecture.system.name = "订单系统"
+  payload.architecture.subsystems = [{ id: "orders", name: "订单管理" }]
   payload.architecture.dependencies = []
   const page = await openExport(t, payload, { width: 390, height: 844 })
   assert.equal(

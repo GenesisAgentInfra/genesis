@@ -106,8 +106,8 @@ one commit. Then ask for one of two things:
 ```
 
 `map` draws the business flows and the modules behind them. To start with code,
-ask “Show me the modules and how they depend on each other.” Open a module to see
-its interface, implementation and source. `review` shows what
+ask “What are the main subsystems, and which modules belong to each?” Open a module
+to see its purpose, input and outcome. `review` shows what
 changed since a revision (here `main`) and whether a test checks it. You can also just
 ask in plain language.
 

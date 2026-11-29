@@ -52,8 +52,11 @@ Python files too, without the Python analysis.
 
 For a full map or a request for code architecture, use “Map the module architecture”
 in `SKILL.md` now. The same `genesis map architecture` submission works for this
-engine. Trace dependencies through actual uses in the captured languages, including
-registrations or message handlers where relevant. For architecture alone, render
+engine. Group modules by the capability they serve, including modules written in
+different languages. Trace a cross-language dependency through its actual exchange,
+such as an HTTP request and the matching server route. Cite both sides when they
+establish the input and observable outcome. If one side is outside the snapshot,
+describe only what the captured caller sends or receives. For architecture alone, render
 and open `view.html#architecture`. For a full map, continue with the plan below.
 
 ## 2. Plan

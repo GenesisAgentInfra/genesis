@@ -243,7 +243,7 @@ def map_architecture(
         ..., "--input", help="Architecture JSON file; - reads standard input"
     ),
 ) -> None:
-    """Save the project's modules and their dependencies after checking their source citations."""
+    """Save the system, subsystems, and modules after checking their source citations."""
     from .business_map.architecture import save_architecture
 
     _map_call(lambda: save_architecture(_workspace(repo, session), _map_input(submission)))
@@ -262,10 +262,7 @@ def map_status(
         status = workspace.status()
         architecture = stored_architecture(workspace.root)
         if architecture is not None:
-            status["architecture"] = {
-                "modules": len(architecture.modules),
-                "dependencies": len(architecture.dependencies),
-            }
+            status["architecture"] = architecture.counts()
         return status
 
     _map_call(action)

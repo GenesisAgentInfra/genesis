@@ -42,7 +42,7 @@ agent 还会把改动落到的流程描述出来，这样页面上的改动就�
 
 完整的项目地图有两个视图。业务流程图从路由、命令、后台任务等入口出发，把用户会经历的步骤和分支画出来。项目大时，agent 会先描述主要流程。
 
-选择**代码架构**，就能看每个模块负责什么。例如，报销受理模块会调用报销存储模块来保存审批状态。箭头从受理指向存储，标明调用方要用它做什么。点开一个模块就能看到调用方怎么用它（接口）、具体的判断和工作在哪里完成（实现），以及这些描述引用的代码行。这里的「模块」沿用 Matt Pocock 的 [codebase-design 定义](https://github.com/mattpocock/skills/blob/main/skills/engineering/codebase-design/SKILL.md#glossary)。
+打开**代码架构**，可以看到整个系统由哪些子系统组成，以及每个子系统有哪些模块。例如，支付子系统可以包含「支付授权」和「退款」两个模块。点开模块就能看到它负责什么、调用方要提供什么，以及调用后会得到什么结果。划分模块时，看的是调用方通过一个接口可以把哪些工作交给它。[Matt Pocock 的 codebase-design skill](https://github.com/mattpocock/skills/blob/main/skills/engineering/codebase-design/SKILL.md#glossary)
 
 只想看代码结构时，可以直接让 agent「只画模块架构」。已有旧地图时，可以让 agent 用原来保存的 Genesis 会话补上模块架构，再重新生成页面。两种引擎都由 agent 阅读代码、划分模块、判断依赖关系。CLI 会把每个模块和每条连线引用的源码与该会话冻结的代码逐条核对。
 
@@ -53,7 +53,7 @@ Genesis 把结果写在你项目里的 `.genesis/out/latest/`：
 | 文件 | 是什么 |
 | --- | --- |
 | `view.html` | 在浏览器里打开。包含业务流程和模块架构时，可以在两张图之间切换。打开 `view.html#architecture` 可直达模块架构。 |
-| `architecture.json` | 模块及其接口、实现、依赖关系和源码位置。会话里提交过模块架构时生成。 |
+| `architecture.json` | 系统、子系统、模块的职责、输入和结果，以及模块和依赖关系的源码位置。会话里提交过模块架构时生成。 |
 | `summary.md` | 业务流程或改动的文字摘要，可以直接贴进 PR。 |
 | `graph.html` | 业务流程的简易大纲页，不需要脚本。 |
 | `business-map.json` | 地图的数据。看改动时其中的 `mode` 是 `change`：地图只覆盖这次分析过的部分，有了规划之后只有规划的流程，不是整个项目的地图。早先版本写的地图没有 `mode`，两种都有可能。 |

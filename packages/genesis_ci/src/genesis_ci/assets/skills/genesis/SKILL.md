@@ -1,6 +1,6 @@
 ---
 name: genesis
-description: Map a project's business flows and module architecture, or explain what a code change does, with Genesis. Use when someone wants to understand an unfamiliar codebase, see its modules, interfaces and dependencies, draw its business flows, or update or explore an existing map. Also use when reviewing a commit, pull request, branch or uncommitted change for affected flows, entry points, test coverage and risk. Works on Python and most other common programming languages. Match the intent in the user's language.
+description: Map a project's business flows and module architecture, or explain what a code change does, with Genesis. Use when someone wants to understand an unfamiliar codebase, see its subsystems, module inputs, outcomes and dependencies, draw its business flows, or update or explore an existing map. Also use when reviewing a commit, pull request, branch or uncommitted change for affected flows, entry points, test coverage and risk. Works on Python and most other common programming languages. Match the intent in the user's language.
 ---
 
 # Genesis Map
@@ -199,47 +199,77 @@ described or a change sits on it.
 
 ### Map the module architecture
 
-For a full project map or an architecture request, do this after `prepare`, with
-either engine. Start with the project entry points and trace how they reach the code
-that does the work. Choose the few modules a newcomer needs to find their way around.
-Name each in the project's vocabulary and say what responsibility it owns. A module
-can span several files or occupy part of one. Group code by what a caller can ask it
-to do. Read the interface and implementation before drawing that module.
+For a full map or architecture request, do this after `prepare` with either
+engine. Start with the system people recognize. Use the project's own name and
+vocabulary. Trace its entry points to the code that does the work.
 
-- `interface` describes how a caller uses the module. Include actual entry symbols,
-  inputs, results or constraints when they matter. `implementation` explains which
-  decisions or operations the module handles for the caller.
-- Each dependency goes from the module that uses an interface (`source`) to the
-  module that provides it (`target`). Give it a short verb phrase. Read the code
-  where the modules interact and cite it. If the source shows an import, a callback
-  registration or an event subscription, describe what it shows. Leave out calls
-  inferred only from directory structure, names or the order of business steps.
-- Give each module and dependency its own `evidence`. Use repository-relative paths,
-  1-based inclusive lines and literal quotes from the session's frozen head. Quote
-  as many sites as needed to support the description. The CLI checks these quotes.
-  The grouping, interface descriptions and relationships are your reading.
+1. Name the `system` and the major capabilities it contains as `subsystems`.
+   A newcomer should know which subsystem to open for a particular task. Use a
+   single subsystem when that describes the project. Each subsystem contains at
+   least one module, and each module belongs to one subsystem.
+2. Inside each subsystem, find the modules its callers rely on. Read a caller,
+   the public entry point and the implementation or tests behind it. A module
+   may span several files or occupy part of one. Prefer a unit that saves its
+   callers from having to understand several decisions. Imagine removing the
+   module. Which decisions would each caller have to repeat? Which operations
+   would callers now have to coordinate? Look for that work behind the public
+   entry point. Keep private helpers inside the module that owns them. When
+   callers use several small public modules directly, show the interfaces and
+   coordination the code actually exposes. Give the subsystem their shared
+   capability name and attach each dependency to the module the caller uses.
+3. Describe each module in three short statements. `responsibility` names what
+   the module does for its caller. `input` names what starts the work, such as a
+   request, event, file or argument, and any caller-visible precondition that
+   matters. `outcome` names what the caller can observe, such as a returned
+   value, stored state, notification or failure. For a no-argument entry, state
+   its trigger and any relevant state it reads. Use terms the project uses and
+   cite the source supporting all three statements.
+4. Draw a dependency from the module using an interface (`source`) to the
+   module providing it (`target`). Cite where they interact. Describe the use
+   with a short verb phrase. Look for actual calls, registrations, callbacks
+   or message exchanges. A dependency may cross subsystems.
+5. Give every module and dependency its own `evidence`. Use repository-relative
+   paths, 1-based inclusive lines and literal quotes from the frozen head. The
+   CLI checks the quotes, membership and dependency endpoints. The grouping and
+   descriptions are your reading of the code. Omit unsupported claims.
 
-For example, this submission maps intake and storage in an expense-report project.
-Use the user's language for the descriptions and stable, distinct IDs for the modules.
+This expense-report example groups the review and intake modules together. Intake
+also depends on a module in another subsystem. Write the names and descriptions
+in the user's language and keep identifiers stable when updating a map.
 
 ```sh
 genesis map architecture --repo /absolute/app --session SESSION_ID --input - <<'EOF'
 {
+  "system": {"name": "Expense reports"},
+  "subsystems": [
+    {"id": "workflow", "name": "Submission and review"},
+    {"id": "records", "name": "Report records"}
+  ],
   "modules": [
-    {"id": "intake", "name": "Report intake", "responsibility": "Accept expense reports and decide which need review.",
-     "interface": "POST /reports accepts a report with an amount and an id and returns its status.",
-     "implementation": "Compare the amount with the review threshold and record the resulting status.",
+    {"id": "intake", "name": "Report intake", "subsystem": "workflow",
+     "responsibility": "Decide which submitted reports need approval.",
+     "input": "A report with an ID and amount sent to POST /reports.",
+     "outcome": "Records and returns approved, or pending approval with a review.",
      "evidence": [
        {"path": "src/expense/api.py", "start_line": 10, "end_line": 17, "quote": "if amount >= THRESHOLD:"},
-       {"path": "src/expense/api.py", "start_line": 18, "end_line": 19, "quote": "save_status(report[\"id\"], \"approved\")"}]},
-    {"id": "store", "name": "Report storage", "responsibility": "Keep the current status of each report.",
-     "interface": "save_status(report_id, status) records a status. load_report(report_id) reads the stored report.",
-     "implementation": "Keep reports in an in-memory dictionary keyed by report ID.",
+       {"path": "src/expense/api.py", "start_line": 18, "end_line": 19, "quote": "return {\"status\": \"approved\"}"}]},
+    {"id": "review", "name": "Report review", "subsystem": "workflow",
+     "responsibility": "Obtain a model review for a report.",
+     "input": "The expense report selected for review.",
+     "outcome": "Returns the first nonempty review text.",
+     "evidence": [
+       {"path": "src/expense/review.py", "start_line": 6, "end_line": 10, "quote": "return response.output_text"}]},
+    {"id": "store", "name": "Report storage", "subsystem": "records",
+     "responsibility": "Keep the current status of each report.",
+     "input": "The report ID, plus its new status when saving.",
+     "outcome": "Updates the saved status or returns the report record.",
      "evidence": [
        {"path": "src/expense/store.py", "start_line": 1, "end_line": 5, "quote": "REPORTS.setdefault(report_id, {})[\"status\"] = status"},
        {"path": "src/expense/store.py", "start_line": 8, "end_line": 9, "quote": "return REPORTS[report_id]"}]}
   ],
   "dependencies": [
+    {"source": "intake", "target": "review", "label": "Requests a review",
+     "evidence": [{"path": "src/expense/api.py", "start_line": 14, "end_line": 16, "quote": "await review_with_model(report)"}]},
     {"source": "intake", "target": "store", "label": "Records the report status",
      "evidence": [{"path": "src/expense/api.py", "start_line": 18, "end_line": 18, "quote": "save_status(report[\"id\"], \"approved\")"}]}
   ]
@@ -247,9 +277,12 @@ genesis map architecture --repo /absolute/app --session SESSION_ID --input - <<'
 EOF
 ```
 
-The accepted response gives the module and dependency counts. Later, `map status`
-reports them under `architecture`. Reuse the accepted architecture when resuming
-the same map. To revise it, submit the full module and dependency lists together.
+A successful submission and `map status` give the subsystem, module and dependency
+counts. Reuse an accepted system map when resuming the same snapshot. To revise
+it, submit the whole hierarchy and dependencies together. A saved flat architecture
+from an earlier version has only the module and dependency counts. It still
+renders with its original descriptions. To add the hierarchy and caller inputs
+and outcomes, reread the frozen code and submit a fresh architecture.
 For an architecture-only request, render now and link to the architecture view.
 Render may exit 2 because the business flows have no descriptions. Its JSON names
 the exported module data in `architecture`. Check that file before reporting success.
@@ -711,8 +744,8 @@ evidence when present. If your wording obscures a path, revise the submission,
 render again and recheck that path. Report any remaining display problem. If you
 cannot preview the page, check the names and paths in `business-map.json` and the
 summary in `summary.md`, and say that you did not visually verify the page. For a
-module map, open `view.html#architecture` and follow a dependency from a caller
-to its provider. Check that the reader can find the interface and the cited source.
+module map, open `view.html#architecture`, find a module through its subsystem and
+follow one dependency. Check its responsibility, input, outcome and cited source.
 
 Give the user the paths of `view.html` and `summary.md` under `.genesis/out/latest/`;
 `graph.html` beside them shows the business flows as a plain outline. The page does not
@@ -720,8 +753,8 @@ refresh itself: if section 1 opened it, tell the user to reload it. Then explain
 their language:
 
 - the business domains and flows you found, and the decisions that matter in each;
-- when you mapped the architecture, where to start reading and which modules own
-  the main responsibilities;
+- when you mapped the architecture, which subsystem to open first and what one of
+  its modules receives and produces;
 - what is uncertain, and why;
 - what is outside the result: skipped entries with their reasons, entries not handled,
   facts not accounted for, flows still too wide (`too_wide`), tasks that stayed failed;

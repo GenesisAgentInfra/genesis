@@ -15,26 +15,40 @@ from test_view import embedded
 from typer.testing import CliRunner
 
 
+PYTHON_ADDRESSES = """def deliver(address):
+    return delivery_address(address)
+def delivery_address(address):
+    return address.strip().lower()
+"""
+
+
 def diagram(path="addresses.py"):
     def cite(line, quote):
         return {"path": path, "start_line": line, "end_line": line, "quote": quote}
 
     return {
+        "system": {"name": "Mail routing"},
+        "subsystems": [
+            {"id": "delivery", "name": "Delivery"},
+            {"id": "contacts", "name": "Contacts"},
+        ],
         "modules": [
             {
                 "id": "mail",
                 "name": "Mail delivery",
-                "responsibility": "Route messages to an address.",
-                "interface": "Accepts an address and a message.",
-                "implementation": "Looks up the delivery address before sending.",
+                "subsystem": "delivery",
+                "responsibility": "Look up the destination for delivery.",
+                "input": "A recipient address.",
+                "outcome": "Returns the destination supplied by the directory.",
                 "evidence": [cite(2, "delivery_address(address)")],
             },
             {
                 "id": "directory",
                 "name": "Address directory",
-                "responsibility": "Resolve a delivery address.",
-                "interface": "Takes a recipient address and returns a destination.",
-                "implementation": "Trims and lowercases the recipient address.",
+                "subsystem": "contacts",
+                "responsibility": "Normalize a delivery address.",
+                "input": "The recipient address as supplied.",
+                "outcome": "Returns the address trimmed and lowercased.",
                 "evidence": [cite(4, "address.strip().lower()")],
             },
         ],
@@ -63,7 +77,7 @@ def test_architecture_uses_frozen_evidence_and_survives_an_unsuccessful_replacem
 ):
     if engine == "python":
         path = "addresses.py"
-        source = "def deliver(address):\n    return delivery_address(address)\ndef delivery_address(address):\n    return address.strip().lower()\n"
+        source = PYTHON_ADDRESSES
     else:
         path = "addresses.ts"
         source = "export function deliver(address: string) {\n    return delivery_address(address); }\nfunction delivery_address(address: string) {\n    return address.trim().toLowerCase(); }\n"
@@ -82,11 +96,17 @@ def test_architecture_uses_frozen_evidence_and_survives_an_unsuccessful_replacem
     write(source_repo, path, "the source changed after capture\n")
     result = submit(source_repo, session, data)
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == {"status": "accepted", "modules": 2, "dependencies": 1}
+    assert json.loads(result.stdout) == {
+        "status": "accepted",
+        "subsystems": 2,
+        "modules": 2,
+        "dependencies": 1,
+    }
 
     resumed = prepared(source_repo, "--engine", engine, "--head", "HEAD")
     assert resumed["resumed"] and resumed["session_id"] == session
     assert json.loads(run("status", *options).stdout)["architecture"] == {
+        "subsystems": 2,
         "modules": 2,
         "dependencies": 1,
     }
@@ -110,6 +130,9 @@ def test_architecture_uses_frozen_evidence_and_survives_an_unsuccessful_replacem
         payload = embedded(Path(paths["view"]).read_text())
         diagram_text = Path(paths["architecture"]).read_text()
         assert json.loads(diagram_text) == payload["architecture"]
+        assert payload["architecture"]["system"] == data["system"]
+        assert payload["architecture"]["subsystems"] == data["subsystems"]
+        assert payload["architecture"]["modules"][0]["outcome"] == data["modules"][0]["outcome"]
         Draft202012Validator(map_schemas()["architecture.schema.json"]).validate(
             payload["architecture"]
         )
@@ -135,8 +158,15 @@ def test_architecture_uses_frozen_evidence_and_survives_an_unsuccessful_replacem
     [
         lambda d: d.update(modules=[]),
         lambda d: d["modules"][1].update(id="mail"),
-        lambda d: d["modules"][0].update(interface="  "),
-        lambda d: d["modules"][0].update(implementation=""),
+        lambda d: d.pop("system"),
+        lambda d: d["system"].update(name=" "),
+        lambda d: d.update(subsystems=[]),
+        lambda d: d["subsystems"][1].update(id="delivery"),
+        lambda d: d["subsystems"].append({"id": "nobody", "name": "Unused"}),
+        lambda d: d["modules"][0].pop("subsystem"),
+        lambda d: d["modules"][0].update(subsystem="absent"),
+        lambda d: d["modules"][0].update(input="  "),
+        lambda d: d["modules"][0].update(outcome=""),
         lambda d: d["dependencies"][0].update(target="unknown"),
         lambda d: d["dependencies"][0].update(target="mail"),
         lambda d: d["dependencies"].append(d["dependencies"][0]),
@@ -156,8 +186,110 @@ def test_rejects_invalid_module_graph(modify):
 
 def test_one_module_can_stand_alone_and_real_cycles_can_be_described():
     data = diagram()
-    Architecture[QuotedLocation].model_validate({"modules": data["modules"][:1]})
+    Architecture[QuotedLocation].model_validate(
+        {
+            "system": data["system"],
+            "subsystems": data["subsystems"][:1],
+            "modules": data["modules"][:1],
+        }
+    )
     data["dependencies"].append(
         {**data["dependencies"][0], "source": "directory", "target": "mail"}
     )
     assert len(Architecture[QuotedLocation].model_validate(data).dependencies) == 2
+
+
+def test_flat_saved_architecture_still_renders_and_can_be_upgraded(source_repo):
+    write(source_repo, "addresses.py", PYTHON_ADDRESSES)
+    commit(source_repo)
+    prepared_map = prepared(source_repo)
+    session = prepared_map["session_id"]
+    options = ("--repo", str(source_repo), "--session", session)
+    original = diagram()
+    assert submit(source_repo, session, original).exit_code == 0
+    saved = Path(prepared_map["session_path"]) / "architecture.json"
+
+    def earlier(document):
+        return {
+            "modules": [
+                {
+                    **{key: module[key] for key in ("id", "name", "responsibility", "evidence")},
+                    "interface": "Routes delivery requests.",
+                    "implementation": "Consults local configuration.",
+                }
+                for module in document["modules"]
+            ],
+            "dependencies": document["dependencies"],
+        }
+
+    legacy = earlier(json.loads(saved.read_text()))
+    saved.write_text(json.dumps(legacy))
+    # The old flat submission can be read from disk, but a new submission needs the hierarchy.
+    assert submit(source_repo, session, earlier(original)).exit_code == 1
+    assert json.loads(run("status", *options).stdout)["architecture"] == {
+        "modules": 2,
+        "dependencies": 1,
+    }
+    for flags in ((), ("--share",)):
+        result = json.loads(run("render", *options, *flags).stdout)
+        assert json.loads(Path(result["architecture"]).read_text()) == legacy
+        assert embedded(Path(result["view"]).read_text())["architecture"] == legacy
+    Draft202012Validator(map_schemas()["architecture.schema.json"]).validate(legacy)
+    cite = legacy["modules"][1]["evidence"][0]
+    read = run("read", *options, "--evidence", cite["evidence_id"])
+    assert json.loads(read.stdout)["text"].strip() == "return address.strip().lower()"
+    assert submit(source_repo, session, original).exit_code == 0
+    assert json.loads(saved.read_text())["system"] == original["system"]
+
+
+def test_one_frozen_agent_snapshot_supports_a_cross_language_dependency(source_repo):
+    write(source_repo, "client.ts", 'export function getOrder() { return fetch("/orders/1"); }\n')
+    write(
+        source_repo,
+        "api.py",
+        '@app.get("/orders/{order_id}")\ndef order(order_id):\n    return store.read(order_id)\n',
+    )
+    commit(source_repo)
+    session = prepared(source_repo, "--engine", "agent")["session_id"]
+    caller = {"path": "client.ts", "start_line": 1, "end_line": 1, "quote": 'fetch("/orders/1")'}
+    handler = {"path": "api.py", "start_line": 1, "end_line": 3, "quote": "store.read(order_id)"}
+    data = {
+        "system": {"name": "Order lookup"},
+        "subsystems": [
+            {"id": "client", "name": "Order client"},
+            {"id": "server", "name": "Order service"},
+        ],
+        "modules": [
+            {
+                "id": "request",
+                "name": "Sample lookup",
+                "subsystem": "client",
+                "responsibility": "Request the sample order.",
+                "input": "A call to getOrder().",
+                "outcome": "Returns a promise for the HTTP response.",
+                "evidence": [caller],
+            },
+            {
+                "id": "lookup",
+                "name": "Order lookup",
+                "subsystem": "server",
+                "responsibility": "Look up a stored order by ID.",
+                "input": "The ID in the request path.",
+                "outcome": "Returns the stored order.",
+                "evidence": [handler],
+            },
+        ],
+        "dependencies": [
+            {
+                "source": "request",
+                "target": "lookup",
+                "label": "Reads the sample order",
+                "evidence": [caller, handler],
+            }
+        ],
+    }
+    result = submit(source_repo, session, data)
+    assert result.exit_code == 0, result.output
+    output = json.loads(run("render", "--repo", str(source_repo), "--session", session).stdout)
+    edge = json.loads(Path(output["architecture"]).read_text())["dependencies"][0]
+    assert [cite["path"] for cite in edge["evidence"]] == ["client.ts", "api.py"]

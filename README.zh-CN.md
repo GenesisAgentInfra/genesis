@@ -79,7 +79,7 @@ uv tool install --python 3.12 "git+https://github.com/GenesisAgentInfra/genesis#
 /genesis review main
 ```
 
-`map` 画出当前的业务流程和代码模块架构。第一次读这个项目，可以直接问「有哪些主要模块？它们之间怎么调用？」点开一个模块就能看它的接口、实现和源码依据。`review` 告诉你相对某个版本（这里是 `main`）改了什么，有没有测试管着。
+`map` 画出当前的业务流程和代码模块架构。第一次读这个项目，可以直接问「系统由哪几部分组成？每部分有哪些模块？」点开模块可以看到它负责什么、需要什么输入，以及调用后的结果。`review` 告诉你相对某个版本（这里是 `main`）改了什么，有没有测试管着。
 
 Codex 里对应的是 `$genesis`。跑完之后用浏览器打开 `.genesis/out/latest/view.html`。旁边的 `summary.md` 可以直接贴进 PR。页面怎么看、还有哪些文件，见[使用说明](docs/usage.zh-CN.md)。
 

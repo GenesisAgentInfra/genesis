@@ -68,12 +68,12 @@ A full map includes two views. In the business flows, the agent groups the ways
 into the system (routes, commands, jobs, handlers) and describes them as steps and
 branches. On a large project it describes the main flows first.
 
-Select **Code architecture** to see which parts of the code own which responsibilities.
-For example, a report intake module may call report storage to save an approval
-status. The arrow points from intake to storage and says what intake uses it for.
-Open a module to see what a caller needs to know (its interface), how it does the
-work (its implementation), and the source lines behind the description. This
-use of “module” follows Matt Pocock’s [codebase-design skill](https://github.com/mattpocock/skills/blob/main/skills/engineering/codebase-design/SKILL.md#glossary).
+Open **Code architecture** to see the system and the subsystems that make it up.
+Each subsystem groups the modules that own that part of the work. For example,
+a payments subsystem could contain modules for authorizing a charge and issuing a refund.
+Select a module to see its purpose, the input it accepts and the outcome a caller
+can expect. Module boundaries follow the choices and behavior that a caller can
+leave to one interface. [Matt Pocock’s codebase-design skill](https://github.com/mattpocock/skills/blob/main/skills/engineering/codebase-design/SKILL.md#glossary)
 
 Ask for just the module architecture to skip the business flow descriptions. To add
 it to an older map, ask your agent to open its saved Genesis session, add the module
@@ -88,7 +88,7 @@ Genesis writes into `.genesis/out/latest/` inside your project:
 | File | What it is |
 | --- | --- |
 | `view.html` | Open this in a browser. Switch between business flows and module architecture when both are present. Open `view.html#architecture` to go straight to the modules. |
-| `architecture.json` | The modules, their interfaces, implementations, dependencies and source references. Written when the session has a submitted architecture. |
+| `architecture.json` | The system, its subsystems and modules, each module’s purpose, input and outcome, and source references for modules and dependencies. Written when the session has a submitted architecture. |
 | `summary.md` | The flow or change summary as text, ready to paste into a pull request. |
 | `graph.html` | A plain outline of the business flows that needs no scripts. |
 | `business-map.json` | The map as data. Its `mode` is `change` for a review. A review's map covers what the review analyzed, only the planned flows once it has a plan: it is not a map of the whole project. A map written by an earlier version has no `mode` and may be either kind. |

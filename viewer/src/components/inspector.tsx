@@ -68,7 +68,7 @@ export function InspectorCard({
   headingRef?: Ref<HTMLHeadingElement>
   icon?: ReactNode
   badge?: ReactNode
-  source: ReturnType<typeof sourceLinkOf>
+  source?: ReturnType<typeof sourceLinkOf>
   onClose: () => void
   t: Strings
   children: ReactNode

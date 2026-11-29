@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Generic, TypeVar
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, RootModel, StringConstraints, model_validator
 
 from .business_map import Identifier
 from .map_tasks import _missing, _refuse, _repeated
@@ -41,13 +41,31 @@ class CitedLocation(SourceLocation):
 Location = TypeVar("Location", bound=SourceLocation)
 
 
-class ArchitectureModule(ContractModel, Generic[Location]):
+class System(ContractModel):
+    name: Title
+
+
+class Subsystem(ContractModel):
+    id: Identifier
+    name: Title
+
+
+class _Module(ContractModel, Generic[Location]):
     id: Identifier
     name: Title
     responsibility: Description
+    evidence: tuple[Location, ...] = Field(min_length=1)
+
+
+class ArchitectureModule(_Module[Location], Generic[Location]):
+    subsystem: Identifier
+    input: Description
+    outcome: Description
+
+
+class _LegacyModule(_Module[CitedLocation]):
     interface: Description
     implementation: Description
-    evidence: tuple[Location, ...] = Field(min_length=1)
 
 
 class ModuleDependency(ContractModel, Generic[Location]):
@@ -63,12 +81,12 @@ class ModuleDependency(ContractModel, Generic[Location]):
         return self
 
 
-class Architecture(ContractModel, Generic[Location]):
-    modules: tuple[ArchitectureModule[Location], ...] = Field(min_length=1)
+class _Graph(ContractModel, Generic[Location]):
+    modules: tuple[_Module[Location], ...] = Field(min_length=1)
     dependencies: tuple[ModuleDependency[Location], ...] = ()
 
     @model_validator(mode="after")
-    def connected_modules_exist(self) -> Architecture:
+    def connected_modules_exist(self) -> _Graph:
         ids = {module.id for module in self.modules}
         _refuse(
             [
@@ -89,8 +107,55 @@ class Architecture(ContractModel, Generic[Location]):
         )
         return self
 
+    def counts(self) -> dict[str, int]:
+        return {"modules": len(self.modules), "dependencies": len(self.dependencies)}
+
     def citations(self):
         for section, items in (("modules", self.modules), ("dependencies", self.dependencies)):
             for index, item in enumerate(items):
                 for position, citation in enumerate(item.evidence):
                     yield section, index, position, citation
+
+
+class Architecture(_Graph[Location], Generic[Location]):
+    """The system, its named subsystems, and each module's caller-facing behavior."""
+
+    system: System
+    subsystems: tuple[Subsystem, ...] = Field(min_length=1)
+    modules: tuple[ArchitectureModule[Location], ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def modules_belong_to_subsystems(self) -> Architecture:
+        groups = {group.id for group in self.subsystems}
+        occupied = {module.subsystem for module in self.modules}
+        _refuse(
+            [
+                *_repeated(
+                    (("subsystems", i, "id"), group.id) for i, group in enumerate(self.subsystems)
+                ),
+                *(
+                    _missing(("modules", i, "subsystem"), module.subsystem, "subsystem")
+                    for i, module in enumerate(self.modules)
+                    if module.subsystem not in groups
+                ),
+            ]
+        )
+        if empty := groups - occupied:
+            raise ValueError("subsystems without modules: " + ", ".join(sorted(empty)))
+        return self
+
+    def counts(self) -> dict[str, int]:
+        return {"subsystems": len(self.subsystems), **super().counts()}
+
+
+class _LegacyArchitecture(_Graph[CitedLocation]):
+    """Stored by earlier sessions; its descriptions do not establish inputs or outcomes."""
+
+    modules: tuple[_LegacyModule, ...] = Field(min_length=1)
+
+
+PublishedArchitecture = Architecture[CitedLocation] | _LegacyArchitecture
+
+
+class ArchitectureDocument(RootModel[PublishedArchitecture]):
+    """The two evidenced formats a saved session may render."""

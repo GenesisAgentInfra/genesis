@@ -300,13 +300,34 @@ export interface ArchitectureEvidence {
   end_line: number
 }
 
-export interface CodeModule {
+interface ModuleIdentity {
   id: string
   name: string
   responsibility: string
+  evidence: ArchitectureEvidence[]
+}
+
+export interface SystemModule extends ModuleIdentity {
+  subsystem: string
+  input: string
+  outcome: string
+  interface?: never
+  implementation?: never
+}
+
+interface LegacyModule extends ModuleIdentity {
   interface: string
   implementation: string
-  evidence: ArchitectureEvidence[]
+  subsystem?: never
+  input?: never
+  outcome?: never
+}
+
+export type CodeModule = SystemModule | LegacyModule
+
+export interface Subsystem {
+  id: string
+  name: string
 }
 
 export interface ModuleDependency {
@@ -316,10 +337,21 @@ export interface ModuleDependency {
   evidence: ArchitectureEvidence[]
 }
 
-export interface CodeArchitecture {
-  modules: CodeModule[]
+export interface SystemArchitecture {
+  system: { name: string }
+  subsystems: Subsystem[]
+  modules: SystemModule[]
   dependencies: ModuleDependency[]
 }
+
+export type CodeArchitecture =
+  | SystemArchitecture
+  | {
+      system?: never
+      subsystems?: never
+      modules: LegacyModule[]
+      dependencies: ModuleDependency[]
+    }
 
 export interface Payload {
   format_version: number

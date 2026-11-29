@@ -30,14 +30,13 @@ shows what a change does to those flows: where existing tests do not cover the n
 behaviour, and the risks the agent found while reading the change. Success: a person who
 cannot read code opens the page and can say what changed for users, which flows it
 touched, what no test checks and what could break. The same page maps the code modules.
-A newcomer should be able to follow a dependency from a caller to the module that
-does the work and find the source behind both.
+A newcomer can identify the major subsystems, find the module that owns a capability
+and read what its caller provides and receives.
 
 ## Positioning
 
 The business view shows how a product behaves, including branches and failure paths.
-The architecture view describes the responsibilities, interfaces and dependencies of
-its modules. A change review places the before and after of the product logic on the
+The architecture view groups modules by subsystem and shows the dependencies between modules. A change review places the before and after of the product logic on the
 flow, with a test-coverage verdict for each change and the risks the agent raised.
 
 ## Operating Context
@@ -88,8 +87,9 @@ flow, with a test-coverage verdict for each change and the risks the agent raise
 - When the export has architecture, a reader can switch from business flows to the
   module diagram or enter it directly at `#architecture`. Both views use the same
   compact cards, connector routing, canvas controls and floating details panel. A module
-  card shows its name. Its details explain its responsibility, the interface for
-  callers and the implementation, with links to the supporting source.
+  card shows its name inside its subsystem. The system name heads the diagram.
+  Selecting a module shows its purpose, input and outcome. Older sessions with a
+  single interface description display that description alongside the purpose.
   Directed dependencies explain what the caller uses the other module for. Maps from
   sessions without submitted architecture still open on their existing views.
 - Export and sharing are handled by the CLI. The business flow canvas has zoom,
@@ -122,5 +122,5 @@ flow, with a test-coverage verdict for each change and the risks the agent raise
    or candidate, test verdicts read from source.
 3. Change first. When a change exists, what changed for users comes before the rest of
    the map; among the changes, a new risk comes first, then what is untested.
-4. Keep one diagram in focus at a time. Put implementation details behind a module
-   and change details behind the step they affect.
+4. Keep one diagram in focus at a time. Open a module to read its contract. Open a step
+   to see the changes that affect it.
