@@ -719,6 +719,10 @@ genesis map render  --repo /absolute/app --session SESSION_ID
    keeps your accepted explanations. When it reports `"engine": "agent"`, the project
    is not Python: continue in `other-languages.md`.
 
+   A review that deletes the last source file can have zero head files and flows.
+   Its changes still come from the readable base. Explain the removals directly in
+   `task_change` and render them off the map; do not invent a surviving entry or plan.
+
    In a Python project the review starts from the latest map of the project that
    proposed entries of its own or gave several entries one flow, a later map that did
    neither passed over: from its entries, and from its flows of several entries,

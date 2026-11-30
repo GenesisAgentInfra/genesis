@@ -752,7 +752,21 @@ class Workspace:
         ]
 
     def _other_files(self) -> list[dict]:
-        return self._changed_files().get("files", [])
+        return [*self._changed_files().get("files", []), *self._empty_renames]
+
+    @cached_property
+    def _empty_renames(self) -> list[dict]:
+        return [
+            {
+                "path": delta.change.head_path,
+                "change": "renamed",
+                "reason": f"Empty file renamed from {delta.change.base_path}; "
+                "no source lines to assess. Review the path references separately.",
+            }
+            for delta in self.snapshot.capture.file_diff.changes
+            if delta.change.change_type == "renamed"
+            and not self.source.read_bytes(BASE, delta.change.base_path)
+        ]
 
     def _changed_files(self) -> dict:
         path = self.root / "changed-files.json"
@@ -785,21 +799,22 @@ class Workspace:
                 "projection": targets[0],
                 "other_projections": targets[1:],
             }
+            if change.base_path is not None:
+                item["detail"] = f"File renamed from {change.base_path} to {change.path}."
             for name, side, span in (
                 ("before", BASE, change.before),
                 ("after", HEAD, change.after),
             ):
                 if span is None:
                     continue
+                path = change.path_on(side)
                 first, last = cited_lines(span)
-                ref = self._register(
-                    side, change.path, ReferenceRange(start_line=first, end_line=last)
-                )
-                text = self.source.slice(side, change.path, ref.range)
+                ref = self._register(side, path, ReferenceRange(start_line=first, end_line=last))
+                text = self.source.slice(side, path, ref.range)
                 item[name] = {
                     "side": side.value,
                     "text": shortened(text) if text.strip() else "(blank lines)",
-                    "anchor": fact_fingerprint(symbol=change.path, kind="lines", text=text),
+                    "anchor": fact_fingerprint(symbol=path, kind="lines", text=text),
                     "evidence_ids": [ref.evidence_id],
                 }
                 cited.add(ref.evidence_id)
@@ -840,6 +855,15 @@ class Workspace:
                 finding_changes.append(entry)
                 cited.update(finding.evidence_ids)
         limitations = []
+        if self._empty_renames:
+            limitations.append(
+                {
+                    "code": "empty_file_renames",
+                    "message": "Empty renamed files are listed under unanalyzed_changes; "
+                    "their path references need a separate review.",
+                    "affects_completeness": True,
+                }
+            )
         if truncated:
             limitations.append(
                 {
@@ -929,12 +953,15 @@ class Workspace:
             else:
                 placement["reason"] = target.reason
             view = {"change_id": item.change_id, "kind": item.kind.value, "path": change.path}
+            if item.detail:
+                view["detail"] = item.detail
             for name, part, span in (
                 ("before", item.before, change.before),
                 ("after", item.after, change.after),
             ):
                 if part is not None:
                     view[name] = {
+                        "path": change.path_on(part.side),
                         "start_line": span[0],
                         "end_line": span[1],
                         "text": part.text,

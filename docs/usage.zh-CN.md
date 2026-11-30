@@ -32,6 +32,8 @@ Codex 里对应的是 `$genesis`。直接用大白话问也可以，什么语言
 
 agent 还会把改动落到的流程描述出来，这样页面上的改动就标在有业务名称的步骤上。Python 项目里，它最多描述三条，挑改动最多的；受影响的流程更多时，它会说明其余几条还只是按代码画的，并问你要不要接着描述。如果你只要快速的答复，它就跳过这一步。其他语言的项目里，agent 会先描述改动所在的流程，再说明改动，因为改动要靠流程里的步骤才能落到图上。Python 项目之前画过地图时，看改动会从最近一张 agent 自己找出过入口、或把几个入口归进同一条流程的地图出发：沿用那张地图的入口，以及它把入口归到流程里的方式，所以只要启动那条流程的代码都还在，改动就会落在地图上原来那条流程里。也可以让它改用一份已提交的地图副本，比如 Genesis EDD 和 Spec 一起保存的那份，这样项目的每个克隆得到的流程都一样。
 
+审查可以包含删除最后一个源文件的改动：Genesis 会读取 base，列出删除项，即使 head 已没有源码，也能把它们呈现在流程之外。Agent 引擎会保留空白字符的修改供评估，文件重命名即使内容没变，也会显示新旧路径；agent 还会检查未修改代码里对旧路径的引用。空文件重命名没有可引用的代码行，会列为未分析，报告保持部分完成。
+
 ## 画整个项目
 
 ```text
@@ -133,7 +135,7 @@ Python 的结果最准：Genesis 会自己解析代码、自己找入口，流�
 
 一次运行只用其中一种方式读项目。项目里既有 Python 文件又有其他语言的文件时，比如 Python 后端加 TypeScript 前端，Genesis 会走 Python 的方式，并统计其他语言的源码文件数：画地图时统计整个项目，看改动时只统计改到的文件。其他语言占多数时，agent 会换另一种方式再跑一次，这种方式覆盖所有语言，包括 Python，只是没有 Python 的解析。否则结果只覆盖 Python 文件，其他语言的改动会列为“未分析”。你也可以直接要求用哪一种方式。两种方式都不读 Genesis 自己的 `.genesis/` 目录，也不读你要求排除的目录：这些文件不计入统计，看改动时报告按目录给出其中改动的文件数。
 
-Genesis 能读这些语言的源码文件：C、C++、C#、Clojure、Dart、Elixir、Erlang、Go、Java、JavaScript、Julia、Kotlin、Lua、Objective-C、Perl、PHP、Python、R、Ruby、Rust、Scala、shell 脚本、SQL、Svelte、Swift、TypeScript 和 Vue。项目里一个这样的文件都没有，就画不了。文件按扩展名识别：.c .h .cc .cpp .hpp .cs .clj .dart .ex .exs .erl .go .java .js .jsx .mjs .cjs .jl .kt .kts .lua .m .mm .pl .php .py .r .rb .rs .scala .sh .sql .svelte .swift .ts .tsx .vue。这些语言里用其他扩展名的文件，比如 .pm、.mts、.cxx，不会被读取。
+Genesis 能读这些语言的源码文件：C、C++、C#、Clojure、Dart、Elixir、Erlang、Go、Java、JavaScript、Julia、Kotlin、Lua、Objective-C、Perl、PHP、Python、R、Ruby、Rust、Scala、shell 脚本、SQL、Svelte、Swift、TypeScript 和 Vue。项目里一个这样的文件都没有，就画不了；但审查仍能对比可读取的 base 源码和空的 head。文件按扩展名识别：.c .h .cc .cpp .hpp .cs .clj .dart .ex .exs .erl .go .java .js .jsx .mjs .cjs .jl .kt .kts .lua .m .mm .pl .php .py .r .rb .rs .scala .sh .sql .svelte .swift .ts .tsx .vue。这些语言里用其他扩展名的文件，比如 .pm、.mts、.cxx，不会被读取。
 
 ## 大项目
 

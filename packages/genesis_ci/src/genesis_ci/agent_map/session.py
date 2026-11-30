@@ -111,7 +111,11 @@ def prepare(
     snapshot = capture_snapshot(repo, spec, reads=_reads(spec))
     manifest = snapshot.capture.manifest
     frozen = [item.path for item in manifest.files if item.side == EvidenceSide.head]
-    if not frozen:
+    deleted = any(
+        delta.change.change_type == "deleted" and _is_source(delta.change.base_path)
+        for delta in snapshot.capture.file_diff.changes
+    )
+    if not frozen and not (base is not None and deleted):
         raise NoSource("No source file could be read from this repository.")
     # The Python workflow names a session by the same snapshot; the two never share one.
     identity = hashlib.sha256(("agent\0" + manifest.snapshot_id).encode("utf-8")).hexdigest()

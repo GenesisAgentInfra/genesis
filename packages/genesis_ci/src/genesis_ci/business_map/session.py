@@ -174,7 +174,26 @@ def prepare(
     with gc_paused():
         facts = python_facts(extraction)
     analyzed = [item for item in facts.files if item.side == "head" and item.status == "analyzed"]
-    if not analyzed:
+    base_only = False
+    if not analyzed and base is not None:
+        from genesis_ci.agent_map.session import source_paths
+
+        deleted = {
+            delta.change.base_path
+            for delta in snapshot.capture.file_diff.changes
+            if delta.change.change_type == "deleted"
+        }
+        base_only = (
+            any(
+                item.side == "base" and item.status == "analyzed" and item.path in deleted
+                for item in facts.files
+            )
+            # A parse failure is not an empty head. Nor should base Python take
+            # precedence over a surviving source file in another language.
+            and not any(item.side == "head" for item in facts.files)
+            and not source_paths(repo, None, head, include_untracked, exclude)
+        )
+    if not analyzed and not base_only:
         found = ", ".join(_tracked_extensions(repo)) or "no tracked files"
         raise UnsupportedRepository(
             "No Python source could be analyzed; `--engine agent` reads other languages. "

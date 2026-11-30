@@ -190,9 +190,11 @@ const zh = {
     source_added: "新增代码",
     source_removed: "删除代码",
     source_modified: "代码改了",
+    source_renamed: "源文件重命名",
     test_added: "新增测试",
     test_removed: "删除测试",
     test_modified: "测试改了",
+    test_renamed: "测试文件重命名",
   } satisfies Record<ChangeKind, string>,
 }
 
@@ -364,9 +366,11 @@ const en: Strings = {
     source_added: "Code added",
     source_removed: "Code removed",
     source_modified: "Code changed",
+    source_renamed: "Source file renamed",
     test_added: "Test added",
     test_removed: "Test removed",
     test_modified: "Test changed",
+    test_renamed: "Test file renamed",
   },
 }
 

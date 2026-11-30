@@ -55,6 +55,13 @@ flow the map showed, as long as the code that starts that flow is all still ther
 it to start from a committed copy of a map instead, such as the one Genesis EDD keeps
 with a spec, and every clone of the project gets the same flows.
 
+A review can remove the last source file: Genesis reads the base, lists the removals
+and renders them outside the flows, even with no head source left. In the agent
+engine, whitespace edits are kept for assessment, and file renames show both paths
+even when their contents match. The agent checks references to the old path in
+unchanged code too. Empty renamed files have no line evidence; they are listed as
+not analyzed, and the report stays partial.
+
 ## Map the project
 
 ```text
@@ -266,7 +273,8 @@ number of changed files in them, folder by folder.
 Genesis reads source files in these languages: C, C++, C#, Clojure, Dart, Elixir,
 Erlang, Go, Java, JavaScript, Julia, Kotlin, Lua, Objective-C, Perl, PHP, Python, R,
 Ruby, Rust, Scala, shell scripts, SQL, Svelte, Swift, TypeScript and Vue. A project
-with no file in any of them cannot be mapped. Files are recognised by extension: .c .h
+with no file in any of them cannot be mapped; a review can still compare readable
+base source with an empty head. Files are recognised by extension: .c .h
 .cc .cpp .hpp .cs .clj .dart .ex .exs .erl .go .java .js .jsx .mjs .cjs .jl .kt .kts
 .lua .m .mm .pl .php .py .r .rb .rs .scala .sh .sql .svelte .swift .ts .tsx .vue.
 Files in these languages with another extension, such as .pm, .mts or .cxx, are not

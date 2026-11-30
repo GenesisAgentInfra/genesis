@@ -190,9 +190,11 @@ export type ChangeKind =
   | "source_added"
   | "source_removed"
   | "source_modified"
+  | "source_renamed"
   | "test_added"
   | "test_removed"
   | "test_modified"
+  | "test_renamed"
 
 export interface ChangeSide {
   side: Side
