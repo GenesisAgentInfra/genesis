@@ -612,6 +612,8 @@ def _change_lines(business_map: BusinessMap, report: ChangeReport) -> list[str]:
             text = f"{item.kind.value.replace('_', ' ')} in {item.symbol_id}"
         verdict = f" (tests: {verdict_text(item.tests)})" if item.tests else ""
         lines = [f"{text}{verdict}"]
+        if item.detail:
+            lines.append(item.detail)
         if item.tests and item.tests.note and item.explanation:
             lines.append(item.tests.note)
         if item.tests and item.tests.items:

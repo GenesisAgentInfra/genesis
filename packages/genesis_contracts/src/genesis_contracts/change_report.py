@@ -61,9 +61,11 @@ class ChangeKind(StrEnum):
     source_added = "source_added"
     source_removed = "source_removed"
     source_modified = "source_modified"
+    source_renamed = "source_renamed"
     test_added = "test_added"
     test_removed = "test_removed"
     test_modified = "test_modified"
+    test_renamed = "test_renamed"
 
 
 class ProjectionStatus(StrEnum):
@@ -262,7 +264,12 @@ _REMOVED = {
     ChangeKind.source_removed,
     ChangeKind.test_removed,
 }
-_TEST_KINDS = {ChangeKind.test_added, ChangeKind.test_removed, ChangeKind.test_modified}
+_TEST_KINDS = {
+    ChangeKind.test_added,
+    ChangeKind.test_removed,
+    ChangeKind.test_modified,
+    ChangeKind.test_renamed,
+}
 
 
 class ChangeItem(ContractModel):

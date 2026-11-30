@@ -395,6 +395,11 @@ function ChangeDetail({
             {change.explanation.effect}
           </p>
         )}
+        {change.detail && (
+          <p className="text-body-m [overflow-wrap:anywhere] text-ink-2">
+            {change.detail}
+          </p>
+        )}
       </div>
       <section className="space-y-s">
         <h4 className="text-body-m font-medium">{t.testEvidence}</h4>

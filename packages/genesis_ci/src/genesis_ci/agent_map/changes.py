@@ -37,6 +37,10 @@ class LineChange:
     before: tuple[int, int] | None
     after: tuple[int, int] | None
     at: int
+    base_path: str | None = None
+
+    def path_on(self, side: EvidenceSide) -> str:
+        return (self.base_path or self.path) if side == BASE else self.path
 
     @property
     def is_test(self) -> bool:
@@ -56,10 +60,8 @@ def _runs(before: list[str], after: list[str]):
     matcher = SequenceMatcher(None, before, after, autojunk=False)
     for word, *bounds in matcher.get_opcodes():
         old, new = (bounds[0], bounds[1]), (bounds[2], bounds[3])
-        # Reformatting alone is no change to what the code does.
-        if word != "equal" and (
-            "".join(before[slice(*old)]).split() != "".join(after[slice(*new)]).split()
-        ):
+        # Without a parser, whitespace may be a literal value or control flow.
+        if word != "equal":
             yield old, new
 
 
@@ -100,6 +102,26 @@ def line_changes(snapshot) -> tuple[list[LineChange], bool]:
             for old, new in _runs(before, after):
                 texts = ("\n".join(before[slice(*old)]), "\n".join(after[slice(*new)]))
                 add(change.head_path, old, new, texts)
+        elif change.change_type == "renamed":
+            before = _lines(source, BASE, change.base_path)
+            after = _lines(source, HEAD, change.head_path)
+            if not before or not after:
+                # Empty files have no line evidence; the workspace lists these by name.
+                continue
+            identity = "\0".join(("renamed", change.base_path, change.head_path))
+            # Moving production source into a test folder is still a source change.
+            test = is_test_path(change.base_path) and is_test_path(change.head_path)
+            found.append(
+                LineChange(
+                    change_id="chg_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16],
+                    kind="test_renamed" if test else "source_renamed",
+                    path=change.head_path,
+                    base_path=change.base_path,
+                    before=(1, len(before)),
+                    after=(1, len(after)),
+                    at=1,
+                )
+            )
     return found[:MAX_CHANGES], len(found) > MAX_CHANGES
 
 

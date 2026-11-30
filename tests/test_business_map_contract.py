@@ -95,7 +95,7 @@ def test_a_map_may_say_what_code_it_was_read_from():
     [
         ({"revision": "HEAD"}, r"source\.revision\n  String should match pattern"),
         ({"revision": "worktree:" + "0" * 64}, r"source\.revision\n  String should match"),
-        ({"files": {}}, "at least 1"),
+        ({"files": {}}, "cites only files its source lists"),
         ({"files": {"/home/me/app.py": "sha256:" + "0" * 64}}, "repository-relative"),
         ({"files": {"src/../app.py": "sha256:" + "0" * 64}}, "invalid segment"),
         ({"files": {"src/expense/api.py": "md5:0"}}, r"source\.files\.\S+\n  String should match"),
@@ -112,6 +112,30 @@ def test_a_map_cites_only_files_its_source_lists():
     data["source"]["files"]["src/expense/other.py"] = "sha256:" + "0" * 64
     with pytest.raises(ValidationError, match="cites only files its source lists"):
         BusinessMap.model_validate(data)
+
+
+def test_a_review_can_record_an_empty_head_source():
+    data = with_source(
+        {
+            "snapshot_id": "empty-head",
+            "side": "head",
+            "mode": "change",
+            "analysis_status": "partial",
+            "evidence": [],
+            "coverage": {
+                "scope": "No source remains on the head side.",
+                "entries_total": 0,
+                "entries_planned": 0,
+                "entries_skipped": 0,
+                "entries_unhandled": 0,
+                "tasks_total": 0,
+                "tasks_validated": 0,
+                "tasks_pending": 0,
+            },
+        }
+    )
+    assert BusinessMap.model_validate(data).source.files == {}
+    Draft202012Validator(map_schemas()["business-map.schema.json"]).validate(data)
 
 
 def test_a_map_says_whether_it_comes_from_a_review():

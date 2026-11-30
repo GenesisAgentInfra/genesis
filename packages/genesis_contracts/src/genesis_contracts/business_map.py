@@ -495,6 +495,7 @@ class MapSource(ContractModel):
     the commit stores them, which `git show <revision>:<path>` prints, whatever the
     checkout read converted; a file that differs from the commit has the digest of the
     bytes read. It holds no source text, and a file it does not list was not read.
+    It can be empty when a review removes the last source file on this side.
     `integrity_status` is the snapshot's for that side: `partial` when files Genesis
     would read were left out, such as a file over the size limit, or untracked Python
     source or configuration when untracked files were not included. Either engine counts
@@ -504,7 +505,7 @@ class MapSource(ContractModel):
     revision: str = Field(pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
     worktree_dirty: bool
     integrity_status: Literal["complete", "partial"]
-    files: dict[str, Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]] = Field(min_length=1)
+    files: dict[str, Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]]
 
     @model_validator(mode="after")
     def relative_paths(self) -> MapSource:

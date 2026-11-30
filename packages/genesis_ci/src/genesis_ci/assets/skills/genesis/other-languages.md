@@ -34,8 +34,14 @@ check `git status -s` yourself and add `--include-untracked` when new files belo
 the change. And `resumed` is true only once a plan is accepted; accepted explanations
 are kept either way. Run `map size` first as `SKILL.md` says: here `prepare` only
 freezes the files and takes seconds, but the file limit applies the same way. The
-result has `session_id`, `files` (how many source files were frozen) and
+result has `session_id`, `files` (how many head-side files were frozen) and
 `file_types`.
+
+A review can remove the last source file. With a readable base, `files: 0` then
+means the head is empty, not that the comparison is empty. Read `diff` and assess
+the removals in `task_change`. When no head flow remains, skip planning and flow
+submissions and render the changes off the map. A map without `--base` still needs
+head source.
 
 Tests are told apart by their path: a folder named `test`, `tests`, `__tests__`,
 `spec`, `specs` or `e2e` anywhere in it, or a file name that starts with `test_` or
@@ -206,8 +212,17 @@ the file at the session's head revision, and correct the range or cite the
 genesis map diff --repo /absolute/app --session SESSION_ID
 ```
 
-In a change session, `diff` lists the changes at any time: each is a run of changed
-lines with `before` and `after`, and a `placement`.
+In a change session, `diff` lists changed lines and file renames at any time, with
+`before`, `after` and a `placement`. Each side names its own `path`.
+
+- Whitespace edits are retained: spaces inside literals and indentation can change
+  behavior. Read them before deciding whether they only change formatting.
+- `source_renamed` and `test_renamed` preserve the old and new paths even when the
+  contents are identical. Check imports, callers and configuration that still name
+  the old path, including unchanged files. A move between source and test paths is
+  a source change and needs a verdict. An empty renamed file has no line evidence:
+  it appears under `unanalyzed_changes`, and `empty_file_renames` keeps the report
+  partial. Read its path references separately and report that limitation.
 
 - A change is `projected` when a step cites its lines. Describing the flows is what
   brings changes onto the map.

@@ -227,3 +227,46 @@ test("empty projects and projects with only skeleton rows finish rendering", asy
     1
   )
 })
+
+for (const kind of ["source_removed", "source_renamed"]) {
+  test(`a review with no flows exposes ${kind} details`, async (t) => {
+    const payload = await loadSample("expense")
+    const change = payload.report.changes.find(
+      (item) => item.before && item.after
+    )
+    change.kind = kind
+    change.projection = { status: "unassigned", reason: "No surviving flow." }
+    change.other_projections = []
+    change.finding_ids = []
+    change.explanation = {
+      summary:
+        kind === "source_removed"
+          ? "The last source file was removed."
+          : "The fee module moved.",
+    }
+    if (kind === "source_removed") delete change.after
+    else change.detail = "File renamed from fee.ts to pricing.ts."
+    payload.map.flows = []
+    payload.map.domains = []
+    payload.map.links = []
+    payload.map.findings = []
+    payload.map.evidence = []
+    if (payload.map.source) payload.map.source.files = {}
+    payload.report.changes = [change]
+    payload.report.removed_flows = []
+    payload.report.possibly_affected = []
+    payload.report.finding_changes = []
+    payload.report.risks = []
+    const page = await openExport(t, payload, { width: 1024, height: 768 })
+    const summary = page
+      .locator(".react-flow__node-offmap")
+      .getByText(change.explanation.summary, { exact: true })
+    await summary.waitFor()
+    await summary.click()
+    const panel = page.locator("[data-panel]")
+    await panel.getByText(change.explanation.summary, { exact: true }).waitFor()
+    if (change.detail)
+      await panel.getByText(change.detail, { exact: true }).waitFor()
+    await assertReadable(page, `${kind} outside the flows`)
+  })
+}

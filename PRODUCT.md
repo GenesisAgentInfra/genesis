@@ -44,6 +44,8 @@ for each change and the risks the agent raised.
   Code, Codex) drives through the genesis skill. Opened from `file://` in a browser.
 - In a review the agent also describes the flows the changes land on, so that changes sit
   on named business steps. A flow it did not describe stays drawn from the code alone.
+- A file rename shows its old and new paths, including when its source text is unchanged.
+  A review that removes every source file still shows the removals outside the flows.
 - Before the first step the agent checks the project's size with `genesis map size`, so
   the user knows how long it takes. Files kept out by a limit make the result partial;
   for a map, the page then shows `Partial` next to the size of the map.
